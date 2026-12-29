@@ -6,6 +6,10 @@
 
 ## 安裝
 
+Windows：把 zip 解壓縮，執行裡面的 `install.bat`，再重開 Illustrator。它會做完下面的第 2、3 步。
+
+手動安裝（macOS 用這個）：
+
 1. 如果裝過舊版，先從 CEP extensions 資料夾刪掉 `com.cmf.callout` 和 `ExcelSync`。
 2. 把整個 `CMFTool` 資料夾複製到：
    - Windows：`%APPDATA%\Adobe\CEP\extensions\`
@@ -25,10 +29,15 @@
 
 ### 更新到新版（不用重開 Illustrator）
 
-1. 用新的 `CMFTool` 資料夾蓋掉 extensions 裡舊的。
-2. 按面板最上面、分頁列最右邊的 ⟳（重新載入外掛）。面板和 Illustrator 端的程式（`jsx/host.jsx`、`jsx/excel.jsx`）
-   都換成新的，設定都保留，狀態列會顯示「已重新載入外掛」。
+有新版本時，分頁列右邊會出現藍色的「**更新**」按鈕，按一下就會下載、換好檔案並重新載入外掛，設定都保留。
 
+- 面板打開時和之後每小時會自動檢查一次；想馬上檢查就按最右邊的 ⟳（重新載入外掛），結果寫在狀態列。
+- 新版本 = GitHub 上 `main` 的 `CMFTool` 資料夾跟電腦裡的內容不一樣。推上 `main` 就等於發布，不用改版本號。
+  自己改過 extensions 裡的檔案時，更新會換回 GitHub 上的版本。
+- 全部下載並核對完才會換檔案；換到一半失敗會還原成原本的版本。
+- 需要能連到 `api.github.com` 和 `raw.githubusercontent.com`。
+- 從還沒有「更新」按鈕的舊版更新時，要手動換最後一次：用新的 `CMFTool` 資料夾蓋掉 extensions 裡舊的，再按 ⟳。
+- extensions 裡是連到 git 資料夾的捷徑（開發用）時不會換檔案，請用 `git pull`。
 - 新的 `jsx/host.jsx` 有錯、載入失敗時，狀態列會用紅字寫原因。
 - `CSXS/manifest.xml` 有改的時候（例如面板大小、版本號），還是要重開 Illustrator 才會生效。
 - 重新載入時，進行到一半的「新增標註」、滴管取色會中斷，重新按一次就好。
@@ -341,6 +350,7 @@ CSXS/manifest.xml        擴充功能設定（Illustrator 2018 以後）
 index.html               面板（標註 / 尺寸 / Excel / 縮放四個分頁）
 css/panel.css            樣式（跟隨 Illustrator 的深色／淺色介面）
 js/app.js                分頁、配色、狀態列、重新載入外掛
+js/update.js             線上更新：跟 GitHub 比對、下載、換檔案
 js/numfield.js           數字欄位：中文輸入法開著也能打數字；拖曳、滾輪改數字
 js/figcard.js            樣式的圖：點部位打開設定卡片（標註、尺寸分頁共用）
 js/callout.js            標註分頁

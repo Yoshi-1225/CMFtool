@@ -1,0 +1,2 @@
+# 批次檔要 CRLF，cmd 才能正確執行
+*.bat text eol=crlf

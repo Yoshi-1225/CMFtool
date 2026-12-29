@@ -89,15 +89,22 @@
   if (cep) {
     var hostFile = JSON.stringify(App.extPath() + '/jsx/host.jsx').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
     cep.evalScript('(function(){try{$.evalFile(' + hostFile + ');return "ok";}catch(e){return "error:"+e.message+(e.line?"（第 "+e.line+" 行）":"");}})()', function (r) {
-      var reloaded = false;
-      try { reloaded = Date.now() - Number(localStorage.getItem(RELOADED)) < 15000; localStorage.removeItem(RELOADED); } catch (e) {}
+      var reloaded = false, message = '';
+      try {
+        reloaded = Date.now() - Number(localStorage.getItem(RELOADED)) < 15000;
+        if (reloaded) message = localStorage.getItem(RELOADED + ':message') || '';
+        localStorage.removeItem(RELOADED);
+        localStorage.removeItem(RELOADED + ':message');
+      } catch (e) {}
       if (r !== 'ok') App.setStatus('外掛的 jsx/host.jsx 載入失敗：' + String(r).replace(/^error:/, ''), true);
-      else if (reloaded) App.setStatus('已重新載入外掛');
+      else if (reloaded) App.setStatus(message || '已重新載入外掛');
+      App.emit('ready', { reloaded: reloaded && r === 'ok', message: message });
     });
   }
 
   // Node 載入過的外掛檔案（js/table.js、lib/xlsx）從快取拿掉，重新載入後才會讀到新版
-  function reload() {
+  // message：重新載入後狀態列要顯示的字（線上更新用，見 js/update.js）
+  function reload(message) {
     try {
       var req = typeof cep_node !== 'undefined' && cep_node.require ? cep_node.require : typeof require === 'function' ? require : null;
       var root = cep ? App.extPath().replace(/\\/g, '/').toLowerCase() + '/' : null;
@@ -107,10 +114,14 @@
         });
       }
     } catch (e) {}
-    try { localStorage.setItem(RELOADED, String(Date.now())); } catch (e) {}
+    try {
+      localStorage.setItem(RELOADED + ':message', message || '');
+      localStorage.setItem(RELOADED, String(Date.now()));
+    } catch (e) {}
     location.reload();
   }
-  $('btnReload').addEventListener('click', reload);
+  App.reload = reload;
+  $('btnReload').addEventListener('click', function () { reload(); });
 
   /* ---------- 收合區塊：記住開合狀態 ---------- */
   Array.prototype.forEach.call(document.querySelectorAll('details[data-key]'), function (d) {

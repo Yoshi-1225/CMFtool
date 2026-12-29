@@ -75,6 +75,13 @@ body {
 .tab:hover { color: var(--fg); }
 .tab.is-active { color: var(--fg); background: var(--raise); box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
 .tabs .reload { margin-left: auto; }
+.tabs .update {                          /* 有新版本時才出現，在 ⟳ 左邊 */
+  margin-left: auto; padding: 3px 10px; border: 0; border-radius: 999px;
+  background: var(--accent); color: var(--accent-fg); font: inherit; white-space: nowrap; cursor: pointer;
+}
+.tabs .update[hidden] { display: none; }
+.tabs .update:disabled { opacity: .5; cursor: default; }
+.tabs .update:not([hidden]) + .reload { margin-left: 4px; }
 .tab { justify-content: center; min-width: 34px; }
 @media (prefers-reduced-motion: reduce) { .tab { transition: none; } }
 

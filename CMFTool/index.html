@@ -15,7 +15,9 @@
     <button class="tab" data-tab="excel" role="tab" title="Excel" aria-label="Excel"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2.5"/><path d="M3 8.5h14M3 12.3h14M8 8.5V16"/></svg></button>
     <button class="tab" data-tab="scale" role="tab" title="縮放" aria-label="縮放"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="10.5" width="6.5" height="6.5" rx="1.5"/><path d="M9 11 16.5 3.5M12 3.5h4.5V8"/></svg></button>
   </div>
-  <button class="icon-btn reload" id="btnReload" title="重新載入外掛：換了新版的 CMFTool 資料夾之後按這裡，不用重開 Illustrator（設定都會保留）" aria-label="重新載入外掛">
+  <!-- 有新版本時才出現（js/update.js） -->
+  <button class="update" id="btnUpdateApp" hidden>更新</button>
+  <button class="icon-btn reload" id="btnReload" title="重新載入外掛：順便檢查有沒有新版本，不用重開 Illustrator（設定都會保留）" aria-label="重新載入外掛">
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2.6 7A5.5 5.5 0 0 1 12.4 4.4M13.4 1.9v3h-3M13.4 9a5.5 5.5 0 0 1-9.8 2.6M2.6 14.1v-3h3"/></svg>
   </button>
 </nav>
@@ -615,6 +617,7 @@
 
 <script src="js/CSInterface.js"></script>
 <script src="js/app.js"></script>
+<script src="js/update.js"></script>
 <script src="js/numfield.js"></script>
 <script src="js/figcard.js"></script>
 <script src="js/excel.js"></script>
