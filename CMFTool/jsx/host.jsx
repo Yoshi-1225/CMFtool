@@ -1345,6 +1345,80 @@ $.global.CMF = (function () {
         }
     }
 
+    // ---- 字體裡沒有的符號 ----
+    // 有些字體沒有直徑符號（中文版 Illustrator 的預設字體 Adobe 明體沒有 Ø，大部分字體沒有 ⌀），會顯示成缺字的方框。
+    // Illustrator 沒有「字體有沒有這個字」的功能，所以轉成外框，跟一定沒有的字比：點數和大小都一樣 = 缺字
+    // （缺字的方框有兩種：拉丁文字和中日韓文字各一種，所以比兩個字）
+    var SYMBOLS = "\u00D8\u03C6\u2300\u00D7\u00B1\u00B0";
+    var NO_GLYPH = ["\u0378", "\u2FE0"];
+    var SYM_SERIF = ["TimesNewRomanPSMT", "Cambria"];
+    var SYM_SANS = ["ArialMT", "SegoeUI", "Helvetica"];
+    var SYM_ANY = ["SegoeUISymbol", "Cambria", "AppleSymbols", "LucidaGrande", "ArialUnicodeMS", "STIXGeneral-Regular"];
+    var symFonts = {};    // 查過的記起來："字體|字" → 要改用的字體，null = 不用改（或找不到）
+
+    // 一個字的外框：點數、寬、高；沒有東西時點數是 0
+    function glyphShape(g, font, ch) {
+        var t = g.textFrames.add(), ol = null, n = 0, w = 0, h = 0;
+        function count(it) {
+            var i;
+            if (it.typename === "PathItem") n += it.pathPoints.length;
+            else if (it.typename === "CompoundPathItem") for (i = 0; i < it.pathItems.length; i++) n += it.pathItems[i].pathPoints.length;
+            else if (it.typename === "GroupItem") for (i = 0; i < it.pageItems.length; i++) count(it.pageItems[i]);
+        }
+        try {
+            t.contents = ch;
+            t.textRange.characterAttributes.size = 100;
+            t.textRange.characterAttributes.textFont = font;
+            ol = t.createOutline();   // 文字本身會被外框取代
+            t = null;
+            count(ol);
+            if (n) { var b = ol.geometricBounds; w = b[2] - b[0]; h = b[1] - b[3]; }
+        } finally {
+            if (ol) ol.remove();
+            if (t) t.remove();
+        }
+        return { n: n, w: w, h: h };
+    }
+
+    function hasGlyph(g, font, ch) {
+        var s = glyphShape(g, font, ch);
+        if (!s.n) return false;
+        for (var i = 0; i < NO_GLYPH.length; i++) {
+            var x = glyphShape(g, font, NO_GLYPH[i]);
+            if (x.n === s.n && Math.abs(x.w - s.w) < 0.5 && Math.abs(x.h - s.h) < 0.5) return false;
+        }
+        return true;
+    }
+
+    // 這個字要改用的字體；字體裡有這個字、或找不到有這個字的字體時回傳 null
+    function symbolFont(g, font, ch) {
+        var key = font.name + "|" + ch;
+        if (symFonts[key] !== undefined) return symFonts[key];
+        symFonts[key] = null;
+        if (hasGlyph(g, font, ch)) return null;
+        var serif = /ming|song|sung|mincho|simsun|serif|times/i.test(font.name) && !/sans/i.test(font.name);
+        var names = (serif ? SYM_SERIF : SYM_SANS).concat(SYM_ANY);
+        for (var i = 0; i < names.length; i++) {
+            var f = null;
+            try { f = app.textFonts.getByName(names[i]); } catch (e) { /* 沒有安裝 */ }
+            if (f && hasGlyph(g, f, ch)) { symFonts[key] = f; break; }
+        }
+        return symFonts[key];
+    }
+
+    // 只換缺的那個符號，其他字維持原本的字體。
+    // 量字形時會增減文字物件，之前取得的 textRange、characterAttributes 會失效，要用時重新取得
+    function fixSymbols(g, t) {
+        try {
+            var s = t.contents;
+            for (var i = 0; i < s.length; i++) {
+                if (SYMBOLS.indexOf(s.charAt(i)) < 0) continue;
+                var f = symbolFont(g, t.textRange.characters[i].characterAttributes.textFont, s.charAt(i));
+                if (f) t.textRange.characters[i].characterAttributes.textFont = f;
+            }
+        } catch (e) { /* 換不了就維持原本的字體，不影響標尺寸 */ }
+    }
+
     // 建立文字，量好字形的大小（還沒旋轉）：hw 半寬、hh 半高
     function dimText(d, g, label, st) {
         var t = g.textFrames.add();
@@ -1357,6 +1431,7 @@ $.global.CMF = (function () {
         }
         ca.fillColor = hexToColor(st.textColor, d);
         t.textRange.paragraphAttributes.justification = Justification.CENTER;
+        fixSymbols(g, t);
         var b = glyphBounds(t);
         return { t: t, b: b, hw: (b[2] - b[0]) / 2, hh: (b[1] - b[3]) / 2, d: d, g: g, st: st };
     }
