@@ -692,8 +692,8 @@ $.global.CMF = (function () {
     }
 
     // ---------- 樣式 ----------
-    // 「同步全部」只改工作區裡的標註、尺寸（跟任何一個工作區有重疊就算）；工作區外面的（例如放在旁邊備用的）不動，
-    // 要改它們就選取後按「套用選取」
+    // 「套用到全部」只改工作區裡的標註、尺寸（跟任何一個工作區有重疊就算）；工作區外面的（例如放在旁邊備用的）不動，
+    // 要改它們就選取後按「套用到選取」
     function onArtboards(d, items) {
         var coords = useDocCoords(), r = { inside: [], outside: 0 };
         try {
@@ -709,13 +709,13 @@ $.global.CMF = (function () {
 
     function outsideNote(n) { return n ? "（工作區外面的 " + n + " 個沒有同步）" : ""; }
 
-    // 同步全部：工作區裡的標註套用目前樣式
+    // 套用到全部：工作區裡的標註套用目前樣式
     function syncAll(styleStr) {
         try {
             var d = getDoc(), all = allCallouts(d);
             if (all.length === 0) return res(true, "文件中沒有標註");
             var on = onArtboards(d, all);
-            if (!on.inside.length) return res(true, "標註都在工作區外面，沒有同步（要改它們，選取後按「套用選取」）");
+            if (!on.inside.length) return res(true, "標註都在工作區外面，沒有同步（要改它們，選取後按「套用到選取」）");
             var sel = selectedCallouts(d);
             var r = rebuildMany(d, on.inside, function () { return styleStr; });
             if (sel.length === 0) d.selection = null;
@@ -1710,9 +1710,9 @@ $.global.CMF = (function () {
         return T ? simGeom(gm, T) : gm;
     }
 
-    // 用尺寸自己的記錄重建；styleStr 省略 = 原本的樣式。「同步全部」、「套用選取」一律照面板的樣式，
+    // 用尺寸自己的記錄重建；styleStr 省略 = 原本的樣式。「套用到全部」、「套用到選取」一律照面板的樣式，
     // 不再依物件大小調整（自動調整只在新增時作用），所有尺寸的字級、線寬才會一致。
-    // withOffset（同步全部、套用選取）：寬高的尺寸線離物件的距離也改成面板的「距離」（樣式裡的 offset）；
+    // withOffset（套用到全部、套用到選取）：寬高的尺寸線離物件的距離也改成面板的「距離」（樣式裡的 offset）；
     // 從尺寸自己的記錄重建（例如縮放文件後）時距離不變
     function rebuildDim(d, g, styleStr, withOffset) {
         var p = dimNote(g), gm = dimGeomNow(g, p);
@@ -1956,7 +1956,7 @@ $.global.CMF = (function () {
     //       offset 寬高的尺寸線距離, angle, visible 含線寬（寬高、直徑、半徑都量到線條外緣）, style: 樣式 JSON 字串 }
     //   each：每個物件各自標；否則標選取的物件合起來的外框。一次呼叫做完全部
     //   舊的寫法 { kind: "w" | "h" | "wh" | "dia" | "rad", wSide, hSide, each } 也可以用
-    // 直徑、半徑的引線長度在樣式裡（「同步全部」會一起改）
+    // 直徑、半徑的引線長度在樣式裡（「套用到全部」會一起改）
     function dimJobs(o) {
         if (o.jobs) return o.jobs;
         var k = o.kind, out = [];
@@ -2062,7 +2062,7 @@ $.global.CMF = (function () {
             var d = getDoc(), all = allDims(d);
             if (all.length === 0) return res(true, "文件中沒有尺寸");
             var on = onArtboards(d, all);
-            if (!on.inside.length) return res(true, "尺寸都在工作區外面，沒有同步（要改它們，選取後按「套用選取」）");
+            if (!on.inside.length) return res(true, "尺寸都在工作區外面，沒有同步（要改它們，選取後按「套用到選取」）");
             var r = rebuildDims(d, on.inside, styleStr);
             return res(r.made.length > 0, "已同步 " + r.made.length + " 個尺寸的樣式" + failNote(r) + outsideNote(on.outside));
         } catch (e) { return res(false, e.message); }
@@ -2097,7 +2097,7 @@ $.global.CMF = (function () {
     }
 
     // ---------- 吸取樣式 ----------
-    // 選一個尺寸或標註，回傳它記錄的樣式（就是「套用選取」寫進去的那一份），面板把設定改成一樣。
+    // 選一個尺寸或標註，回傳它記錄的樣式（就是「套用到選取」寫進去的那一份），面板把設定改成一樣。
     //   dim：尺寸的樣式；dimGeom：{ t, off 寬高的距離, x, out, z 量的物件較長的一邊（實際的 pt）}，
     //     跟重建時一樣算進尺寸被移動、縮放的量；dimName、dims 選了幾個尺寸（用第一個）
     //   callout：標註的樣式；num、callouts 選了幾個標註（用第一個）

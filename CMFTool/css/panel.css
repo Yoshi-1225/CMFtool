@@ -108,6 +108,8 @@ input::placeholder { color: var(--muted); }
 .pair > * { flex: 1; min-width: 0; }
 .pair > .btn { flex: 0 0 auto; }
 .pair > .check { margin: 0; }
+.pair > .icon-btn { flex: 0 0 24px; }
+#fontFamily, #dimFontFamily { flex-grow: 2; }
 .check { display: flex; align-items: center; gap: 7px; margin: 7px 0; cursor: pointer; white-space: nowrap; }
 .check input { margin: 0; accent-color: var(--accent); }
 
@@ -140,24 +142,22 @@ input::placeholder { color: var(--muted); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 .mt { margin-top: 6px; }
 
-/* 工具列：圖示按鈕（.ibtn），開關（.tgl-in + label.tbtn，開 = 藍色），說明在滑鼠停上去的泡泡裡 */
-.tools { display: flex; align-items: center; gap: 4px; margin: 10px 0 4px; }
-.tools-more { margin-top: 0; }
-.tools-sep { width: 1px; height: 18px; margin: 0 3px; background: var(--line-soft); }
-.tools .sp { flex: 1; }
-.ibtn {
-  flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
-  background: var(--surface); color: var(--muted);
-  border: 0; border-radius: 9px; cursor: pointer;
-  transition: background-color .15s, color .15s, box-shadow .15s;
+/* 一排按鈕選一個（js/stylebox.js 的 App.segment） */
+.seg { display: flex; gap: 2px; padding: 2px; background: var(--field); border-radius: var(--r-ctl); }
+.light .seg { background: rgba(0, 0, 0, .06); }
+.seg button {
+  flex: 1; min-width: 0; height: 24px; padding: 0 2px; display: grid; place-items: center;
+  font: inherit; color: var(--muted); background: none; border: 0; border-radius: var(--r-field); cursor: pointer;
 }
-.ibtn svg { width: 18px; height: 18px; }
-.ibtn:hover { color: var(--fg); background: var(--surface-hi); }
-.ibtn:active { transform: translateY(1px); }
-.ibtn:disabled { opacity: .45; cursor: default; }
-.ibtn[aria-expanded="true"] { color: var(--fg); background: var(--surface-hi); }
-.tgl-in:checked + .tbtn { color: var(--fg); background: rgba(38, 128, 235, .22); box-shadow: inset 0 0 0 1px rgba(38, 128, 235, .65); }
-.light .tgl-in:checked + .tbtn { color: var(--accent); background: rgba(38, 128, 235, .12); }
+.seg button:hover { color: var(--fg); }
+.seg button.on { color: var(--fg); background: var(--raise); box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
+.seg button:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.seg svg { width: 26px; height: 14px; }
+.lk { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; font-size: 10px; font-weight: 600; line-height: 1; }
+.lk.solid { background: var(--muted); color: var(--field); }
+.seg .on .lk.solid { background: var(--fg); }
+.light .lk.solid { color: #fff; }
+.lk.ring { box-shadow: inset 0 0 0 1.4px currentColor; }
 
 /* 說明泡泡（js/app.js）：滑鼠停在有 title 的東西上一下子就出現；名稱粗體，說明在下面 */
 .tip {
@@ -222,8 +222,8 @@ summary .count { font-weight: 400; color: var(--muted); }
 .sub { margin: 10px 0 2px; color: var(--muted); font-size: 10px; letter-spacing: .04em; }
 
 /* ---------- 標註分頁 ---------- */
-/* 樣式的圖（標註、尺寸分頁共用）：點圖上的部位打開它的設定卡片，卡片在圖的下面、不會蓋住圖
-   （js/figcard.js；標註的圖在 js/callout.js 的 figure，尺寸的在 js/dimension.js 的 dimFigure） */
+/* 樣式的圖（標註、尺寸分頁共用）：點圖上的部位移到「細部調整」裡它的設定，左右拖曳改大小
+   （js/stylebox.js；標註的圖在 js/callout.js 的 figure，尺寸的在 js/dimension.js 的 dimFigure） */
 .fig-wrap { margin: 8px 0 6px; }
 .cfig {
   position: relative; background: var(--paper); border-radius: var(--r-card); overflow: hidden;
@@ -243,7 +243,6 @@ summary .count { font-weight: 400; color: var(--muted); }
   opacity: 0; pointer-events: none; transition: opacity .12s;
 }
 .cfig .hl.glow { stroke-dasharray: none; stroke-opacity: .45; stroke-linecap: round; stroke-linejoin: round; }
-.cfig .fig-hint { fill: #7a7a7a; font-size: 10px; pointer-events: none; }
 .cfig [data-part]:hover .hl { opacity: .6; }
 .cfig [data-part].sel .hl, .cfig [data-part]:focus .hl { opacity: 1; }
 .cfig [data-part]:focus { outline: none; }
@@ -259,34 +258,15 @@ summary .count { font-weight: 400; color: var(--muted); }
 .fm svg { width: 15px; height: 15px; }
 .tgl-in:checked + .fm { color: #1f1f1f; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
 .tgl-in:focus-visible + .fm { box-shadow: 0 0 0 2px var(--ring); }
-/* 示範框右上角：重設大小 */
-.fig-reset {
-  position: absolute; right: 8px; top: 8px; display: grid; place-items: center; width: 26px; height: 26px; padding: 0;
-  border: 0; border-radius: 999px; background: rgba(0, 0, 0, .07); color: #707070; cursor: pointer;
-}
-.fig-reset:hover { color: #303030; background: rgba(0, 0, 0, .12); }
-.fig-reset svg { width: 14px; height: 14px; }
+/* 細部調整：點圖上的部位時，那一組亮一下 */
+.more { border-top: 0; padding: 4px 0 2px; }
+.more > summary { font-weight: 400; color: var(--muted); }
+.more > summary:hover { color: var(--fg); }
+.more .link { margin-top: 4px; }
+[data-pane] { border-radius: var(--r-ctl); transition: box-shadow .3s, background-color .3s; }
+[data-pane].flash { background: rgba(38, 128, 235, .14); box-shadow: 0 0 0 4px rgba(38, 128, 235, .14); }
+.links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 4px; }
 
-/* 設定卡片：小三角指著選到的部位（--caret） */
-.pop {
-  position: relative; margin-top: 10px;
-  padding: 8px 10px 6px;
-  background: var(--pop); border: 1px solid var(--line-soft); border-radius: var(--r-card);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, .22);
-  animation: pop-in .15s ease-out;
-}
-@keyframes pop-in { from { opacity: 0; } }   /* 不移動：卡片的位置照它量到的位置算 */
-@media (prefers-reduced-motion: reduce) { .pop { animation: none; } }
-.pop::before {
-  content: ""; position: absolute; top: -6px; left: var(--caret, 50%); margin-left: -5px;
-  width: 9px; height: 9px; background: var(--pop);
-  border-left: 1px solid var(--line-soft); border-top: 1px solid var(--line-soft); border-radius: 2px 0 0 0;
-  transform: rotate(45deg);
-}
-.pop-head { display: flex; align-items: center; justify-content: space-between; margin: -2px -4px 2px 0; }
-.pop-title { color: var(--fg); font-size: 11px; font-weight: 600; }
-.pop[data-mode=rect] .only-circle, .pop[data-mode=circle] .only-rect { display: none; }
-.pane > .check:first-child { margin-top: 2px; }
 .addopts { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; margin-top: 6px; }
 .addopts .check { margin: 0; }
 #btnFinish { width: 100%; margin-top: 6px; }

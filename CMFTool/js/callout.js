@@ -91,16 +91,56 @@
     saveTimer = setTimeout(function () { if (cep) callHost("saveSettings", o, null, true); }, 400);
   }
 
-  // ---------- 標註的圖：點部位，打開它的設定 ----------
-  // 樣式區塊裡畫一個標註（照目前的樣式），編號、圓圈、引線、端點都可以點：打開那個部位的設定卡片，
-  // 卡片放在圖的下面，不會蓋住圖（js/figcard.js）。
-  // 圖上的大小 = pt × 2；太小、太大的數值畫成看得到、放得下的大小。每個部位有比畫出來還大的點擊範圍，
-  // 沒有圓圈底、端點是「無」時，滑過圖會出現虛線，一樣點得到。
-  // 在部位上按住左右拖曳，直接改它的大小（js/numfield.js 的拖曳把手）：編號 = 字級、圓圈 = 內距、引線 = 線寬、
-  // 端點 = 大小（繪圖樣式 = %）。第一次在圖上點過之後，角落的提示就不再出現
-  var PART_NAMES = { text: "文字", badge: "圓圈", line: "引線", end: "端點" };
-  var fc = App.figCard({ svg: $("preview"), card: $("stylePop"), title: $("popTitle"), names: PART_NAMES, first: "text",
-    key: "cmftool:calloutPart", hintKey: "cmftool:partHint" });
+  // ---------- 樣式：常用的設定和標註的圖（js/stylebox.js） ----------
+  // 圖照目前的樣式畫一個標註；點編號、圓圈、引線、端點會移到「細部調整」裡那個部位的設定，按住左右拖曳直接改大小：
+  // 編號 = 字級、圓圈 = 內距、引線 = 線寬、端點 = 大小（繪圖樣式 = %）
+  var PART_NAMES = { text: "數字", badge: "圓圈", line: "引線", end: "端點" };
+  App.segment($("endStyle"));
+
+  function lum(hex) {
+    var n = parseInt(String(hex).slice(1), 16) || 0;
+    return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  }
+  // 編號的樣子：實心圓、空心圓（白底、有邊框）、只有數字
+  function lookOf(o) {
+    if (!o.badge) return "plain";
+    return o.badgeStrokeWidth > 0 && lum(o.badgeColor) > 0.95 ? "ring" : "solid";
+  }
+  // 顏色用在引線、端點和編號；look 沒給 = 樣子不變，只換顏色
+  function paintLook(c, look) {
+    var o = readSettings(), v = look || lookOf(o);
+    $("lineColor").value = c;
+    if (look) $("badge").checked = v !== "plain";
+    if (v === "plain") $("textColor").value = c;
+    else if (v === "ring") {
+      $("badgeColor").value = "#ffffff";
+      $("badgeTextColor").value = $("badgeStrokeColor").value = c;
+      if (!(o.badgeStrokeWidth > 0)) $("badgeStrokeWidth").value = o.lineWidth || 0.75;
+    } else {
+      $("badgeColor").value = c;
+      $("badgeTextColor").value = lum(c) > 0.62 ? "#000000" : "#ffffff";
+      if (look) $("badgeStrokeWidth").value = 0;
+    }
+  }
+  $("lookSeg").addEventListener("click", function (e) {
+    var b = e.target.closest("button"), o = readSettings();
+    if (!b || b.getAttribute("data-v") === lookOf(o)) return;
+    paintLook(o.lineColor, b.getAttribute("data-v"));
+    styleChanged();
+  });
+
+  var box = App.styleBox({
+    svg: $("preview"), more: $("styleMore"),
+    size: { input: $("mainSize"), main: $("fontSize"), fields: ["badgePadding", "badgeStrokeWidth", "lineWidth", "endSize", "styleScale", "gap"].map($) },
+    color: { input: $("mainColor"), main: $("lineColor"), set: function (c) { paintLook(c); } }
+  });
+
+  // 不是在欄位裡改的（按鈕）：畫面、存檔、自動套用一起做
+  function styleChanged() {
+    renderPreview();
+    saveSettings();
+    scheduleSync();
+  }
 
   // 顏色欄位外面包著滴管按鈕的框（見「取色」）
   function boxOf(id) {
@@ -120,16 +160,18 @@
     boxOf("badgeTextColor").classList.toggle("hidden", !o.badge);
     updateFinishButton();
     $("preview").innerHTML = figure(o);
-    fc.update();
+    App.markSeg($("lookSeg"), lookOf(o));
+    $("endSize").disabled = o.endStyle === "none" || o.endStyle === "style";
+    box.sync();
   }
 
   function figure(o) {
-    var K = 2, out = [];
-    var lw = clamp(o.lineWidth * K, 0.8, 7), es = clamp(o.endSize * K, 3, 16), fs = clamp(o.fontSize * K, 9, 36);
-    var gap = clamp(o.gap * K, 0, 20), pad = clamp(o.badgePadding * K, 0, 16);
-    var bsw = o.badgeStrokeWidth > 0 ? clamp(o.badgeStrokeWidth * K, 0.75, 5) : 0;
-    // 正方形的圖：編號端在右上 → (轉折) → 目標點（落在左下角的產品上）；最大的圓圈也放得下
-    var pts = o.lineMode === "straight" ? [[176, 84], [100, 182]] : [[156, 64], [118, 64], [100, 182]];
+    var K = 1.6, out = [];
+    var lw = clamp(o.lineWidth * K, 0.8, 6), es = clamp(o.endSize * K, 3, 16), fs = clamp(o.fontSize * K, 9, 28);
+    var gap = clamp(o.gap * K, 0, 14), pad = clamp(o.badgePadding * K, 0, 10);
+    var bsw = o.badgeStrokeWidth > 0 ? clamp(o.badgeStrokeWidth * K, 0.75, 4) : 0;
+    // 編號端在右上 → (轉折) → 目標點（落在左下角的產品上）；最大的圓圈也放得下
+    var pts = o.lineMode === "straight" ? [[152, 44], [62, 70]] : [[152, 36], [104, 36], [62, 70]];
     var S = pts[0], S1 = pts[1], E = pts[pts.length - 1], E1 = pts[pts.length - 2];
     // 拖曳改哪個欄位：[欄位 id, 顯示的名稱, 單位]；沒有圓圈底、端點是「無」時不能拖
     var size = {
@@ -142,12 +184,11 @@
       var z = size[name];
       return '<g data-part="' + name + '" tabindex="0" role="button" aria-label="' + PART_NAMES[name] + '的設定"' +
         (z ? ' data-scrub-for="' + z[0] + '" data-scrub-label="' + z[1] + '" data-scrub-unit="' + z[2] + '"' : "") +
-        (fc.marked(name) ? ' class="sel"' : "") + ">" + body + "</g>";
+        ">" + body + "</g>";
     };
     var xy = function (p) { return p[0].toFixed(2) + "," + p[1].toFixed(2); };
 
-    out.push('<path class="prod" d="M0 150 C 60 152, 120 180, 150 240 L0 240 Z"/>');
-    if (fc.hint()) out.push('<text class="fig-hint" x="8" y="15">點一下調整設定，左右拖曳改大小</text>');
+    out.push('<path class="prod" d="M0 48 C 40 48, 84 62, 100 96 L0 96 Z"/>');
 
     // 引線（箭頭時線縮到箭頭底部，跟 host.jsx 一樣）
     var ux = E[0] - E1[0], uy = E[1] - E1[1], L = Math.sqrt(ux * ux + uy * uy) || 1;
@@ -711,8 +752,8 @@
   }
 
   // ---------- 吸取樣式 ----------
-  // 選一個標註按「吸取樣式」：面板的樣式改成這個標註記錄的樣式，之後新增的標註、按「同步全部」就跟它一樣。
-  // 只改面板（快捷鍵腳本用的設定檔也一起存），不會觸發「修改樣式時自動同步全部」。
+  // 選一個標註按「吸取樣式」：面板的樣式改成這個標註記錄的樣式，之後新增的標註、按「套用到全部」就跟它一樣。
+  // 只改面板（快捷鍵腳本用的設定檔也一起存），不會觸發「改了就馬上套用到全部」。
   // 記錄裡沒有的項目（舊版的標註）或不認得的值，用 host.jsx 遇到時的做法
   var PICK_DEFAULT = { textColor: "#000000", fontName: "", badge: false, badgeStrokeWidth: 0, lineColor: "#000000",
     endStyle: "none", styleScale: 100 };
@@ -785,11 +826,6 @@
   $("btnRelayout").addEventListener("click", function () { callHost("relayout"); });
   $("btnPickStyle").addEventListener("click", pickStyle);
   App.on("pickedCallout", applyPicked);   // 在尺寸分頁按「吸取樣式」、選的是標註
-  $("btnMore").addEventListener("click", function () {
-    var box = $("calloutMore");
-    box.hidden = !box.hidden;
-    $("btnMore").setAttribute("aria-expanded", box.hidden ? "false" : "true");
-  });
   $("btnSelectAll").addEventListener("click", function () { callHost("selectAll"); });
   $("btnToggle").addEventListener("click", function () { callHost("toggleLayer"); });
   // 滑鼠移回面板或切換文件時，更新編號表（使用者可能在畫布上刪除或複製了標註）
@@ -822,13 +858,13 @@
     saveSettings();
   });
 
-  // 圖右上角的「重設」：這些大小改回預設值（index.html 寫的值），顏色、字體、圓圈底開關、端點樣式不動。
-  // 跟改其他樣式一樣：存起來，勾了「修改樣式時自動同步全部」就同步
+  // 「大小改回預設」：這些大小改回預設值（index.html 寫的值），顏色、字體、圓圈底開關、端點樣式不動。
+  // 跟改其他樣式一樣：存起來，勾了「改了就馬上套用到全部」就同步
   $("btnReset").addEventListener("click", function () {
+    var ring = lookOf(readSettings()) === "ring";
     SIZE_FIELDS.forEach(function (k) { var el = $(k); el.value = el.defaultValue; });
-    renderPreview();
-    saveSettings();
-    scheduleSync();
+    if (ring) $("badgeStrokeWidth").value = $("lineWidth").value;      // 空心圓要有邊框
+    styleChanged();
     setStatus("大小改回預設：字級 " + $("fontSize").value + "、線寬 " + $("lineWidth").value + "、端點 " + $("endSize").value +
       "、圓圈內距 " + $("badgePadding").value + " pt");
   });

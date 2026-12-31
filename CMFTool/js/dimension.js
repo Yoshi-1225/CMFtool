@@ -6,7 +6,7 @@
   var cep = window.__adobe_cep__;
   var $ = function (id) { return document.getElementById(id); };
   var KEY = 'cmftool:dim';
-  // 樣式欄位：記在每個尺寸上，「同步全部」會套用。id 去掉 dim 就是樣式的名稱（dimFontSize → fontSize）
+  // 樣式欄位：記在每個尺寸上，「套用到全部」會套用。id 去掉 dim 就是樣式的名稱（dimFontSize → fontSize）
   var STYLE = ['dimFontSize', 'dimTextColor', 'dimFontName', 'dimTextAlign', 'dimTextPos', 'dimTextGap', 'dimBreakGap', 'dimTextBg', 'dimTextBgColor',
     'dimLineWidth', 'dimLineColor', 'dimEndStyle', 'dimEndSize', 'dimArrowPos', 'dimExtLine', 'dimExtGap', 'dimExtOver',
     'dimUnit', 'dimDecimals', 'dimShowUnit', 'dimRatio', 'dimDiaSym', 'dimCount', 'dimPrefix', 'dimSuffix',
@@ -57,7 +57,7 @@
     o.extGap = num('dimExtGap', 2);
     o.extOver = num('dimExtOver', 2);
     o.leader = num('dimLeader', 12);
-    // 寬高的尺寸線離物件的距離：新增時用，「同步全部」、「套用選取」也把寬高的尺寸改成這個距離（host.jsx 的 rebuildDim）
+    // 寬高的尺寸線離物件的距離：新增時用，「套用到全部」、「套用到選取」也把寬高的尺寸改成這個距離（host.jsx 的 rebuildDim）
     o.offset = num('dimOffset', 12);
     // 依物件大小自動調整：樣式是給多大 (pt) 的物件用的，0 = 不調整（host.jsx 的 autoFactor）
     o.autoBase = o.auto ? num('dimAutoBase', 100, 0.001) * UNIT_PT.mm : 0;
@@ -176,7 +176,7 @@
     });
     $('dimFontFamily').innerHTML = html;
     syncFontSelects();
-    if (fc) renderFigure();   // 圖上的字體
+    if (box) renderFigure();   // 圖上的字體
   }
 
   // 依目前的 PostScript 名稱，把字體、字重兩個選單切到對應的位置
@@ -256,7 +256,7 @@
     call(fn, readStyle(), function (r) { App.setStatus(r.msg, !r.ok); });
   }
 
-  // 「修改時自動套用到選取的尺寸」：停手一下才套用；沒有選取尺寸時不提示
+  // 「改了就馬上套用到選取的尺寸」：停手一下才套用；沒有選取尺寸時不提示
   var applyTimer = null;
   function scheduleApply() {
     if (!$('dimAutoApply').checked || !cep) return;
@@ -268,8 +268,8 @@
   }
 
   /* ---------- 吸取樣式 ---------- */
-  // 選一個尺寸按「吸取樣式」：面板的樣式改成這個尺寸記錄的樣式（「套用選取」寫進去的那一份），
-  // 之後新增的尺寸、按「同步全部」就跟它一樣。只改面板，不會觸發「修改時自動套用到選取的尺寸」。
+  // 選一個尺寸按「吸取樣式」：面板的樣式改成這個尺寸記錄的樣式（「套用到選取」寫進去的那一份），
+  // 之後新增的尺寸、按「套用到全部」就跟它一樣。只改面板，不會觸發「改了就馬上套用到選取的尺寸」。
   // 記錄裡沒有的項目（舊版的尺寸）或不認得的值，用 host.jsx 遇到時的做法，才會跟這個尺寸重新產生時一樣
   var PICK_DEFAULT = { textColor: '#000000', fontName: '', textAlign: 'aligned', textPos: 'above', textBg: 'none',
     textBgColor: '#ffffff', lineColor: '#000000', endStyle: 'arrow', arrowPos: 'auto', extLine: 'same', unit: 'doc',
@@ -309,8 +309,8 @@
 
   /* ---------- 樣式的示範框 ---------- */
   // 照目前的樣式畫一個尺寸，畫法跟 host.jsx 的 buildLinear、buildRadial 一樣（座標 y 朝上，輸出時翻過來）。
-  // 左上角切換：矩形 = 上面標寬度、右邊標高度；圓 = 標直徑（標法、角度、引線照卡片裡的設定）。
-  // 點文字、尺寸線（引線）、端點、延伸線，打開那個部位的設定卡片（js/figcard.js，跟標註的圖一樣）；
+  // 左上角切換：矩形 = 上面標寬度、右邊標高度；圓 = 標直徑（標法、角度、引線照「細部調整」裡的設定）。
+  // 點文字、尺寸線（引線）、端點、延伸線，移到「細部調整」裡那個部位的設定（js/stylebox.js，跟標註的圖一樣）；
   // 在部位上按住左右拖曳改大小：文字 = 字級、線 = 線寬、端點 = 大小、延伸線 = 留空（js/numfield.js 的拖曳把手）。
   // 圖上的大小 = pt × 2，太小、太大的畫成看得到、放得下的大小；物件自動縮小、置中，整個尺寸放得進框裡。
   // 標的數字是示範用的大小（寬 42.5、高 30、直徑 24 mm），照面板的單位、比例、小數、符號和前後綴顯示
@@ -322,8 +322,13 @@
   var figMode = 'rect', drawnRad = null;     // drawnRad：圓實際畫的標法（自動 → inside 或 leader）
   var drawn = null;                          // 畫出來的圖（矩形四邊的圓點照它放）
   function partName(p) { return p === 'line' && figMode === 'circle' && drawnRad !== 'inside' ? '引線' : PART_NAMES[p]; }
-  var fc = App.figCard({ svg: $('dimPreview'), card: $('dimPop'), title: $('dimPopTitle'), names: partName, first: 'text',
-    key: 'cmftool:dimPart', hintKey: 'cmftool:dimPartHint' });
+  App.segment($('dimEndStyle'));
+  var box = App.styleBox({
+    svg: $('dimPreview'), more: $('dimStyleMore'),
+    size: { input: $('dimMainSize'), main: $('dimFontSize'),
+      fields: ['dimLineWidth', 'dimEndSize', 'dimTextGap', 'dimBreakGap', 'dimExtGap', 'dimExtOver', 'dimLeader'].map($) },
+    color: { input: $('dimMainColor'), main: $('dimLineColor'), set: function (c) { $('dimTextColor').value = $('dimLineColor').value = c; } }
+  });
 
   function vsub(p, q) { return [p[0] - q[0], p[1] - q[1]]; }
   function vdot(p, q) { return p[0] * q[0] + p[1] * q[1]; }
@@ -553,7 +558,7 @@
       var z = size[name];
       return '<g data-part="' + name + '" tabindex="0" role="button" aria-label="' + partName(name) + '的設定"' +
         (z ? ' data-scrub-for="' + z[0] + '" data-scrub-label="' + z[1] + '" data-scrub-unit="' + z[2] + '"' : '') +
-        (fc.marked(name) ? ' class="sel"' : '') + '>' + body + '</g>';
+        '>' + body + '</g>';
     };
     var poly = function (pts) { return pts.map(P).join(' '); };
 
@@ -614,12 +619,10 @@
         '" text-anchor="middle" dominant-baseline="central"' + rot + '>' + esc2(t.tx.label) + '</text>' +
         '<rect class="hit" ' + box(4) + '/>';
     }).join('')));
-    // 提示在左上角的切換和右上角的「重設」中間，不跟著縮放
-    var hint = fc.hint() ? '<text class="fig-hint" x="206" y="20" text-anchor="end">點部位調整，左右拖曳改大小</text>' : '';
     if (f.faint) out = [out[0], '<g opacity=".35">' + out.slice(1).join('') + '</g>'];
-    if (!f.zoom) return hint + out.join('');
+    if (!f.zoom) return out.join('');
     var z = f.zoom;
-    return hint + '<g transform="translate(' + X(ZOOM_C[0]) + ' ' + X(ZOOM_C[1]) + ') scale(' + z.k.toFixed(4) + ') translate(' + X(-z.c[0]) + ' ' + X(-(FIG - z.c[1])) + ')">' +
+    return '<g transform="translate(' + X(ZOOM_C[0]) + ' ' + X(ZOOM_C[1]) + ') scale(' + z.k.toFixed(4) + ') translate(' + X(-z.c[0]) + ' ' + X(-(FIG - z.c[1])) + ')">' +
       out.join('') + '</g>';
   }
 
@@ -641,14 +644,13 @@
   function renderFigure() {
     $('dimPreview').innerHTML = dimFigure();
     placeDots();
-    fc.update();
+    box.sync();
   }
 
   function setFigMode(m) {
     figMode = m === 'circle' ? 'circle' : 'rect';
     $('dimFigRect').checked = figMode === 'rect';
     $('dimFigCircle').checked = figMode === 'circle';
-    $('dimPop').setAttribute('data-mode', figMode);
     try { localStorage.setItem(FIG_KEY, figMode); } catch (e) {}
     renderFigure();
   }
@@ -660,6 +662,7 @@
   function changed() {
     $('dimRatio').classList.toggle('invalid', !(ratioOf($('dimRatio').value) > 0));
     $('dimTextBgColor').disabled = $('dimTextBg').value !== 'box';
+    $('dimEndSize').disabled = $('dimEndStyle').value === 'none';
     $('dimBreakGap').disabled = $('dimTextPos').value !== 'middle';
     $('dimPad').classList.toggle('off', !$('dimTypeSel').checked && !$('dimTypeEach').checked);
     // 數量的選項跟著直徑符號
@@ -673,7 +676,10 @@
 
   FIELDS.forEach(function (id) {
     var isStyle = STYLE.indexOf(id) >= 0 || id === 'dimOffset';   // 距離也自動套用到選取的尺寸
+    // 只有標圓（或矩形）用得到的設定：示範框切過去，才看得到改了什麼
+    var only = $(id).closest('.only-circle') ? 'circle' : $(id).closest('.only-rect') ? 'rect' : '';
     var handler = function () {
+      if (only && only !== figMode) setFigMode(only);
       changed();
       if (isStyle) scheduleApply();
     };
@@ -697,23 +703,17 @@
   $('btnDimSelectAll').addEventListener('click', function () { call('dimSelectAll', null, function (r) { App.setStatus(r.msg, !r.ok); }); });
   $('btnDimToggle').addEventListener('click', function () { call('dimToggle', null, function (r) { App.setStatus(r.msg, !r.ok); }); });
   $('btnDimRefresh').addEventListener('click', refresh);
-  // 工具列的 ⋯：打開、收起其他的工具
-  $('btnDimMore').addEventListener('click', function () {
-    var more = $('dimMore');
-    more.hidden = !more.hidden;
-    $('btnDimMore').setAttribute('aria-expanded', String(!more.hidden));
-  });
 
   // 在 Illustrator 裡換了選取之後，滑鼠移回面板時更新
   App.on('tab', function (name) { if (name === 'dim') refresh(); });
   // 縮放分頁縮放了文件：樣式裡跟大小有關的數值和「距離」用同一個倍率縮放，
-  // 之後新增的尺寸、按「同步全部」才會跟縮放後的尺寸一樣大（跟 host.jsx 的 scaleDimStyle 一樣的欄位）
+  // 之後新增的尺寸、按「套用到全部」才會跟縮放後的尺寸一樣大（跟 host.jsx 的 scaleDimStyle 一樣的欄位）
   // 基準也跟著縮放：樣式放大了，適合的物件也變大，自動調整的倍率才不會重複放大
   var SIZE_FIELDS = ['dimFontSize', 'dimLineWidth', 'dimEndSize', 'dimTextGap', 'dimBreakGap', 'dimExtGap', 'dimExtOver', 'dimLeader', 'dimOffset',
     'dimAutoBase'];
 
-  // 示範框右上角的「重設」：這些大小改回預設值（index.html 寫的值），顏色、字體、數字格式、標法不動。
-  // 跟改其他樣式一樣：存起來，勾了「修改時自動套用到選取的尺寸」就套用到選取的尺寸
+  // 「大小改回預設」：這些大小改回預設值（index.html 寫的值），顏色、字體、數字格式、標法不動。
+  // 跟改其他樣式一樣：存起來，勾了「改了就馬上套用到選取的尺寸」就套用到選取的尺寸
   function resetSizes() {
     SIZE_FIELDS.forEach(function (id) { var el = $(id); el.value = el.defaultValue; });
     changed();
@@ -742,7 +742,6 @@
   try { figMode = localStorage.getItem(FIG_KEY) === 'circle' ? 'circle' : 'rect'; } catch (e) {}
   $('dimFigRect').checked = figMode === 'rect';
   $('dimFigCircle').checked = figMode === 'circle';
-  $('dimPop').setAttribute('data-mode', figMode);
   if (App.fontList) setFonts(App.fontList);
   changed();
   refresh();
