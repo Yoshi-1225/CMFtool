@@ -1,7 +1,8 @@
 /*
  * CMF 表 — Illustrator 端 (ExtendScript / ES3)
  * 內建的 CMF 表格和標題欄：資料存在 .ai 裡（群組的備註），不需要 Excel。面板在 js/cmftable.js
- *   表格：群組「CMF 表格」，備註 CMF_TABLE|{ w, h, data:{ title, rows:[{ n, name, qty, color, hex, mat, fin, tex, note }], st } }
+ *   表格：群組「CMF 表格」，備註 CMF_TABLE|{ w, h, data:{ title, rows:[{ n, name, qty, color, hex, mat, fin, tex, note }], st, fit } }
+ *     fit：字級配合工作區（見 fitPage），"寬,高" = 上次照多大的工作區算的；空白 = 字級自己指定
  *   標題：群組「CMF 標題」，備註 CMF_TITLE|{ w, h, data:{ text, st } }，放在表格那個工作區的左上角；內容跟著表格的 title（見 syncTitle）
  *   標題欄：群組「CMF 標題欄」，備註 CMF_INFO|{ w, h, data:{ company, dept, model, designer, date, rev, st } }
  *   印刷標題欄：群組「CMF 印刷標題欄」，備註 CMF_ART|{ w, h, data:{ title, company, dept, model, designer, date, scale, rev, st } }，
@@ -72,7 +73,7 @@ $.global.CMFTable = (function () {
                         mat: str(r.mat), fin: str(r.fin), tex: str(r.tex), note: str(r.note) });
         }
         rows.sort(function (a, b) { return a.n - b.n; });
-        return { title: str(o.title), rows: rows, st: cleanStyle(o.st) };
+        return { title: str(o.title), rows: rows, st: cleanStyle(o.st), fit: str(o.fit) };
     }
 
     function cleanInfo(o) {
@@ -392,11 +393,12 @@ $.global.CMFTable = (function () {
 
     /* ---------- 重畫：位置和縮放照原本的 ---------- */
     // 放在工作區下半部的，底邊不動、往上長（圖框的表格都在下面，加列才不會超出工作區）；標題欄、機密標示放在右半部時，右邊不動
-    function redraw(d, old, kind, data) {
+    // plain：不管原本縮放過多少，照字級畫
+    function redraw(d, old, kind, data, plain) {
         var meta = metaOf(old, kind), ob = frameOf(old), locked = old.locked, hidden = old.hidden, picked = old.selected, fresh = null;
         var saved = H().openAncestors(old);
         try {
-            var scale = meta && meta.w ? (ob[2] - ob[0]) / meta.w : 1;
+            var scale = !plain && meta && meta.w ? (ob[2] - ob[0]) / meta.w : 1;
             fresh = draw(d, old.parent, kind, data);
             if (Math.abs(scale - 1) > 0.0005) {
                 var pct = scale * 100;
@@ -492,7 +494,7 @@ $.global.CMFTable = (function () {
 
     function placeArt(d, art, ab) {
         var a = d.artboards[ab].artboardRect, margin = marginOf(a), g, b;
-        art.st.size = Math.max(3, Math.round((a[2] - a[0]) * 0.68 / tableEm() * 2) / 2);
+        art.st.size = baseSize(a);
         g = draw(d, H().getLayer(d, true, LAYER), A, art);
         b = frameOf(g);
         g.translate(a[2] - margin - b[2], a[3] + margin - b[3]);
@@ -587,8 +589,8 @@ $.global.CMFTable = (function () {
 
     function place(d, table, info, ab) {
         var a = d.artboards[ab].artboardRect;   // [左, 上, 右, 下]
-        var W = a[2] - a[0], margin = marginOf(a), active = d.activeLayer;
-        var size = Math.max(3, Math.round(W * 0.68 / tableEm() * 2) / 2), layer = H().getLayer(d, true, LAYER), g, b, tb = null;
+        var margin = marginOf(a), active = d.activeLayer;
+        var size = baseSize(a), layer = H().getLayer(d, true, LAYER), g, b, tb = null;
         if (table) {
             if (!table.st.size) table.st.size = size;
             g = draw(d, layer, T, table);
@@ -602,11 +604,107 @@ $.global.CMFTable = (function () {
             if (!info.st.size) info.st.size = table ? table.st.size : size;
             g = draw(d, layer, I, info);
             b = frameOf(g);
-            var x = a[2] - margin - (b[2] - b[0]), y = a[3] + margin;
-            if (tb && tb[2] + info.st.size > x && tb[0] < a[2] && tb[2] > a[0] && tb[3] < y + (b[1] - b[3]) && tb[1] > y) y = tb[1] + info.st.size;
-            g.translate(x - b[0], y - b[3]);
+            var to = infoSpot(a, b, tb, info.st.size);
+            g.translate(to[0] - b[0], to[1] - b[3]);
         }
         try { d.activeLayer = active; } catch (e) {}
+    }
+
+    // 標題欄放哪裡 [左, 下]：右下角，跟表格（tb）碰到時放在表格上面
+    function infoSpot(a, b, tb, size) {
+        var margin = marginOf(a), x = a[2] - margin - (b[2] - b[0]), y = a[3] + margin;
+        if (tb && tb[2] + size > x && tb[0] < a[2] && tb[2] > a[0] && tb[3] < y + (b[1] - b[3]) && tb[1] > y) y = tb[1] + size;
+        return [x, y];
+    }
+
+    /* ---------- 字級配合工作區 ---------- */
+    // 工作區這麼寬時的字級：表格約佔 68%，旁邊放得下標題欄
+    function baseSize(a) { return tenth((a[2] - a[0]) * 0.68 / tableEm()); }
+    function tenth(v) { return Math.max(1, Math.floor(v * 10 + 0.001) / 10); }
+    function pageKey(a) { return Math.round(a[2] - a[0]) + "," + Math.round(a[1] - a[3]); }
+
+    // w、h：表格的寬、高，iw、ih：標題欄的寬、高（沒有 = 0），都是字級的倍數（內容長的欄會加寬，所以量畫出來的）。
+    // 橫的工作區：表格和標題欄並排；直的，或並排字會太小：表格佔滿寬度，標題欄在上面。高度最多佔六成
+    function fitSize(a, w, h, iw, ih) {
+        var m = marginOf(a), W = a[2] - a[0], H0 = a[1] - a[3], room = W - m * 2, base = W * 0.68 / tableEm(), size;
+        var beside = iw ? room / (w + iw + 1) : base;
+        if (W >= H0 && beside >= base * 0.75) {
+            size = Math.min(base, beside);
+            h = Math.max(h, ih);
+        } else {
+            size = Math.min(W >= H0 ? base : base * 1.5, room / w);
+            h += ih ? ih + 1 : 0;
+        }
+        return tenth(Math.min(size, (H0 - m * 2) * 0.6 / h));
+    }
+
+    function scaleOf(g, m) { var b = frameOf(g); return m && m.w ? (b[2] - b[0]) / m.w : 1; }
+
+    // 工作區現在是上次的幾倍；長寬比例不一樣 = 0
+    function pageRatio(a, fit) {
+        var p = String(fit).split(","), kw = (a[2] - a[0]) / Number(p[0]), kh = (a[1] - a[3]) / Number(p[1]);
+        return kw > 0 && Math.abs(kw - kh) < 0.01 * kw ? kw : 0;
+    }
+    // 工作區改了大小，表格沒有跟著：要重新排。整個工作區連內容一起縮放的不算（比例已經對了）
+    function outgrown(d, ab) {
+        var gs = groupsOf(d, T, ab), m = gs.length ? metaOf(gs[0], T) : null, a = d.artboards[ab].artboardRect;
+        if (!m || !m.data || !m.data.fit || m.data.fit === pageKey(a)) return false;
+        var k = pageRatio(a, m.data.fit);
+        return !k || Math.abs(scaleOf(gs[0], m) - k) > 0.01 * k;
+    }
+
+    function moveTo(g, x, bottom) {
+        var saved = H().openAncestors(g), b = frameOf(g);
+        try { g.translate(x - b[0], bottom - b[3]); } finally { H().restoreTemp(saved); }
+    }
+    function dropAll(gs) {
+        for (var i = gs.length - 1; i >= 0; i--) {
+            var saved = H().openAncestors(gs[i]);
+            try { gs[i].remove(); } finally { H().restoreTemp(saved); }
+        }
+    }
+
+    // 內容寫好之後：照工作區大小調整字級。all：連位置都重新排（按「配合工作區」、工作區改了大小）；
+    // 平常只有差超過 3% 才改（例如備註變長，表格放不下），搬過的留在原地，手動縮放過的不動
+    function fitPage(d, ab, all) {
+        var gs = groupsOf(d, T, ab), is = groupsOf(d, I, ab), tm = gs.length ? metaOf(gs[0], T) : null, im = is.length ? metaOf(is[0], I) : null;
+        if (!tm || !tm.data) return 0;
+        var table = cleanTable(tm.data), info = im && im.data ? cleanInfo(im.data) : null, a = d.artboards[ab].artboardRect, m = marginOf(a), i, g, tb, b, to;
+        if (!all && !table.fit) return 0;
+        var ks = scaleOf(gs[0], tm), ki = info ? scaleOf(is[0], im) : 1, old = table.st.size;
+        if (!all && outgrown(d, ab)) all = true;
+        var size = fitSize(a, tm.w / old, tm.h / old, info ? im.w / info.st.size : 0, info ? im.h / info.st.size : 0), home = all;
+        if (!all) {
+            if (Math.abs(ks - (pageRatio(a, table.fit) || 1)) > 0.01 * ks) return 0;
+            if (Math.abs(size / (old * ks) - 1) <= 0.03 && (!info || Math.abs(size / (info.st.size * ki) - 1) <= 0.03)) return 0;
+            tb = frameOf(gs[0]);
+            b = info ? frameOf(is[0]) : null;
+            home = Math.abs(tb[0] - a[0] - m) < 2 && Math.abs(tb[3] - a[3] - m) < 2 && (!b || Math.abs(a[2] - m - b[2]) < 2);
+        }
+        table.st.size = all ? size : Math.round(size / ks * 1000) / 1000;
+        if (all) table.fit = pageKey(a);
+        for (i = 0; i < gs.length; i++) {
+            g = redraw(d, gs[i], T, table, all);
+            if (i) continue;
+            if (home) moveTo(g, a[0] + m, a[3] + m);
+            tb = frameOf(g);
+        }
+        if (info) {
+            info.st.size = all ? size : Math.round(size / ki * 1000) / 1000;
+            for (i = 0; i < is.length; i++) {
+                g = redraw(d, is[i], I, info, all);
+                if (i || !home) continue;
+                to = infoSpot(a, frameOf(g), tb, size);
+                moveTo(g, to[0], to[1]);
+            }
+        }
+        // 標題、右上角的機密標示：重新放（機密標示在 syncConf 補回來）
+        if (all) {
+            dropAll(groupsOf(d, N, ab));
+            dropAll(groupsOf(d, C, ab));
+        }
+        syncTitle(d, table, ab);
+        return 1;
     }
 
     /* ---------- 工作區名稱：有標題欄的，叫「名稱_版次_日期」，例如 AB1-CMF_1.0_26'1231 ---------- */
@@ -689,7 +787,7 @@ $.global.CMFTable = (function () {
             if (app.documents.length === 0) return '{"ok":true,"doc":null}';
             var d = app.activeDocument;
             var ab = d.artboards.getActiveArtboardIndex();
-            return '{"ok":true,"doc":' + json(H().docKey(d)) + ',"ab":' + ab + ',"name":' + json(d.artboards[ab].name) + ',"sig":' + json(canvasSig(d, ab)) +
+            return '{"ok":true,"doc":' + json(H().docKey(d)) + ',"ab":' + ab + ',"name":' + json(d.artboards[ab].name) + ',"size":' + json(pageKey(d.artboards[ab].artboardRect)) + ',"sig":' + json(canvasSig(d, ab)) +
                 (marks ? ',"labels":' + H().selectedLabels(d).length : "") + "}";
         } catch (e) { return fail(e); }
         finally { H().restoreCoords(coords); }
@@ -766,13 +864,13 @@ $.global.CMFTable = (function () {
             return '{"ok":true,"doc":' + json(H().docKey(d)) + ',"name":' + json(d.name) +
                 ',"nums":' + json(H().numbers(d, ab)) + ',"table":' + json(table) + ',"info":' + json(info) +
                 ',"base":' + (from >= 0 && from !== ab ? json(dataOf(d, I, cleanInfo, null, groupsOf(d, I, from))) : "null") + ',"baseAb":' + from + ',"baseName":' + json(from >= 0 ? d.artboards[from].name : "") + ',"pages":' + d.artboards.length +
-                ',"art":' + json(art) + ',"artAb":' + ab + ',"artName":' + json(d.artboards[ab].name) + ',"sig":' + json(canvasSig(d, ab)) + ',"edits":' + json(edits) + "}";
+                ',"art":' + json(art) + ',"artAb":' + ab + ',"size":' + json(pageKey(d.artboards[ab].artboardRect)) + ',"outgrown":' + (outgrown(d, ab) ? "true" : "false") + ',"artName":' + json(d.artboards[ab].name) + ',"sig":' + json(canvasSig(d, ab)) + ',"edits":' + json(edits) + "}";
         } catch (e) { return fail(e); }
         finally { H().restoreCoords(coords); }
     }
 
-    // o = { doc, artAb: 哪個工作區, table, info, art, base, baseAb, moves: [[舊編號, 新編號], ...], drops: [編號, ...] }：table、info 沒有就不動，這個工作區還沒有的會放進去；
-    // moves：列換了號碼時，標註也跟著換；drops：刪掉的零件（原本的編號），標註一起刪
+    // o = { doc, artAb: 哪個工作區, table, info, art, base, baseAb, refit, moves: [[舊編號, 新編號], ...], drops: [編號, ...] }：table、info 沒有就不動，這個工作區還沒有的會放進去；
+    // refit：字級和位置照工作區大小重新排（見 fitPage）；新的表格都是。moves：列換了號碼時，標註也跟著換；drops：刪掉的零件（原本的編號），標註一起刪
     function save(optStr) {
         var coords = H().useDocCoords();
         try {
@@ -788,6 +886,7 @@ $.global.CMFTable = (function () {
             if (o.art) o.art.conf = confName(mark);
             if (table && !newT) {
                 var m0 = metaOf(groupsOf(d, T, ab)[0], T), was = m0 && m0.data && !(o.moves && o.moves.length) && !(o.drops && o.drops.length) ? cleanTable(m0.data) : null;
+                if (o.table.fit === undefined && m0 && m0.data) table.fit = str(m0.data.fit);
                 keepCanvas(d, T, cleanTable, table, ab);
                 table.title = keepCanvas(d, N, cleanTitle, { text: table.title, st: table.st }, ab).text;
                 n += updateTable(d, table, ab);
@@ -795,6 +894,12 @@ $.global.CMFTable = (function () {
             }
             if (info && !newI) n += update(d, I, keepCanvas(d, I, cleanInfo, info, ab), cleanInfo, false, ab);
             if (base) n += update(d, I, base, cleanInfo, false, o.baseAb);
+            if (newT) {
+                // 字級照這一頁算，不用別頁的
+                table.st.size = 0;
+                table.fit = pageKey(d.artboards[ab].artboardRect);
+                if (newI) info.st.size = 0;
+            }
             if (newT || newI) {
                 place(d, newT ? table : null, newI ? info : null, ab);
                 n++;
@@ -802,6 +907,7 @@ $.global.CMFTable = (function () {
             var own = o.art ? keepCanvas(d, A, cleanArt, cleanArt(o.art), ab) : null;
             if (own) own.title = keepCanvas(d, B, cleanTitle, { text: own.title, st: own.st }, ab).text;
             if (own || info) n += updateArt(d, own, ab, info || base || own, info ? ab : (base ? o.baseAb : -1));
+            n += fitPage(d, ab, !!o.refit);
             n += syncConf(d);
             if (o.drops && o.drops.length) H().removeNumbers(d, o.drops, ab);
             if (o.moves && o.moves.length) H().mapNumbers(d, o.moves, ab);     // 最後才換：前面失敗時標註還沒動，面板可以再試一次

@@ -276,7 +276,7 @@
   // 型號照檔名，檔名看不出來（還沒存檔）才用預設的；日期一律是今天
   function newInfo() {
     var d = loadDefaults(), t = loadTemplate().info || {}, b = S.base;      // 別的工作區已經有標題欄：照那一份
-    if (b) return { company: b.company, dept: b.dept, model: b.model, designer: b.designer, date: today(), rev: b.rev, conf: b.conf || '', st: copyStyle(S.table ? S.table.st : b.st) };
+    if (b) return { company: b.company, dept: b.dept, model: b.model, designer: b.designer, date: today(), rev: b.rev, conf: b.conf || '', st: S.table ? copyStyle(S.table.st) : { accent: b.st.accent, font: b.st.font, bold: b.st.bold } };   // 字級照這一頁的大小算（jsx）
     return { company: t.company || d.company || '', dept: t.dept || d.dept || '', model: modelFromName(S.name) || t.model || '',
              designer: t.designer || d.designer || '', date: today(), rev: t.rev || '1.0', conf: t.conf || d.conf || '', st: S.table ? copyStyle(S.table.st) : (d.st || {}) };
   }
@@ -350,7 +350,7 @@
   }
 
   // peek：使用者還在畫布上，只更新面板，等滑鼠回來再寫（寫會重畫表格，選取的色塊、正在打的字會不見）
-  var loading = null;
+  var loading = null, refitted = {};
   function load(peek) {
     if (loading) return loading;
     if (S.dirty || S.saving || App.picking || App.dragging) return Promise.resolve();
@@ -374,12 +374,19 @@
       S.pages = r.pages || 1;
       S.artAb = r.artAb;
       S.artName = r.artName || '';
+      S.size = r.size;                             // 工作區的大小
       S.moved = {};
       S.drops = [];
       var drawn = fromCanvas(r.edits);
       if (other || !(editing() || coloring())) render(); else S.stale = true;
       S.sig = r.sig;
       if (drawn && peek !== true) { S.dirty = true; return commit(drawn); }
+      // 工作區改了大小：字級、位置照新的大小重新排。同一個大小只做一次，使用者按 Ctrl+Z 復原後才不會又改回去
+      var key = [r.doc, r.artAb, r.size].join('|');
+      if (r.outgrown && peek !== true && !$('page-table').hidden && !refitted[key]) {
+        refitted[key] = true;
+        return commit('工作區大小變了，表格的字級跟著調整');
+      }
     });
     return loading;
   }
@@ -411,7 +418,8 @@
     if (!S.table && !S.info && !S.art && !S.drops.length && !Object.keys(S.moved).length) return Promise.resolve();
     if (S.saving) { S.again = msg || true; return Promise.resolve(); }
     var moves = Object.keys(S.moved).filter(function (k) { return S.moved[k] !== +k; }).map(function (k) { return [+k, S.moved[k]]; });
-    var drops = S.drops;
+    var drops = S.drops, refit = !!S.refit;
+    S.refit = false;
     if (S.table) S.nums.forEach(function (x) { ensure(x.num); });       // 有標註的都是一列
     S.saving = true;
     S.dirty = false;
@@ -420,13 +428,14 @@
     App.emit('parts');
     S.nums.forEach(function (x) { delete x.from; });
     saveDefaults();
-    return host('save', { doc: S.doc, table: S.table, info: S.info, art: S.art, base: S.rebase ? S.base : null, baseAb: S.baseAb, artAb: S.artAb, moves: moves, drops: drops }).then(function (r) {
+    return host('save', { doc: S.doc, table: S.table, info: S.info, art: S.art, base: S.rebase ? S.base : null, baseAb: S.baseAb, artAb: S.artAb, refit: refit, moves: moves, drops: drops }).then(function (r) {
       S.saving = false;
       if (!r.ok) {
         S.again = false;
         App.setStatus(r.msg, true);
         if (!r.other) {                                   // 還沒寫進去：留著，下次再試
           S.dirty = true;
+          S.refit = refit;
           S.drops = drops.concat(S.drops);
           if (!Object.keys(S.moved).length) {
             moves.forEach(function (m) { S.moved[m[0]] = m[1]; S.nums.forEach(function (x) { if (x.num === m[1]) x.from = m[0]; }); });
@@ -479,7 +488,9 @@
     $('tblInfoFields').hidden = !S.info;
     $('btnTblInfoAdd').hidden = !!S.info;
     if (S.info) INFO.forEach(function (k) { setValue($('tblInfo_' + k), S.info[k]); });
-    setValue($('tblSize'), String(S.table.st.size || ''));
+    setValue($('tblSize'), String(Math.round((S.table.st.size || 0) * 10) / 10 || ''));
+    $('btnTblFit').classList.toggle('strong', !!S.table.fit);
+    $('btnTblFit').setAttribute('aria-pressed', S.table.fit ? 'true' : 'false');
     $('tblAccent').value = (S.table.st.accent || '#136ab2').toLowerCase();
     fillFonts();
   }
@@ -1015,7 +1026,13 @@
     var v = parseFloat($('tblSize').value);
     if (!(v > 0)) { $('tblSize').value = S.table.st.size; return; }
     setStyle('size', v);
+    S.table.fit = '';                              // 自己指定的字級：不再跟著工作區
     commitSoon();
+  });
+  $('btnTblFit').addEventListener('click', function () {
+    if (!S.table) return;
+    S.refit = true;
+    commit('字級和位置照工作區大小排好了');
   });
   $('tblAccent').addEventListener('change', function () { setStyle('accent', $('tblAccent').value); commitSoon(true); });
   $('tblFont').addEventListener('change', function () {
@@ -1094,7 +1111,7 @@
     host('page', marks ? '1' : undefined).then(function (r) {
       looking = false;
       if (marks) App.emit('labels', r.labels || 0);
-      if (r.ok && r.doc && r.doc === S.doc && (r.ab !== S.artAb || r.name !== S.artName || r.sig !== S.sig)) App.emit('numbers', { peek: true });
+      if (r.ok && r.doc && r.doc === S.doc && (r.ab !== S.artAb || r.name !== S.artName || r.size !== S.size || r.sig !== S.sig)) App.emit('numbers', { peek: true });
     });
   }, 1000);
   if (cep) { try { cep.addEventListener('documentAfterActivate', function () { load(); }); } catch (e) {} }

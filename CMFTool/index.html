@@ -519,7 +519,8 @@
 
     <details data-key="tstyle">
       <summary>表格樣式</summary>
-      <div class="row"><label for="tblSize">字級</label><input type="number" id="tblSize" min="1" step="0.5" value="8" title="字級 (pt)：欄寬、列高跟著變"></div>
+      <div class="row"><label for="tblSize">字級</label>
+        <div class="pair"><input type="number" id="tblSize" min="1" step="0.5" value="8" title="字級 (pt)：欄寬、列高跟著變。自己輸入後就固定，不再跟著工作區"><button class="btn slim" id="btnTblFit" type="button" aria-pressed="false" title="字級照工作區大小算，表格、標題、標題欄排回角落。藍框 = 開著：之後工作區改大小、內容變寬都會跟著調整">配合工作區</button></div></div>
       <div class="row"><label for="tblAccent">主色</label><input type="color" id="tblAccent" value="#136ab2" title="標題和標題列的顏色"></div>
       <div class="row"><label for="tblFont">字體</label><select id="tblFont"></select></div>
     </details>
