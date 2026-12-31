@@ -8,7 +8,8 @@
 
   var App = window.CMFApp = {
     cep: cep,
-    excel: null,     // js/excel.js 提供：cmfInfo()、numbersChanged()
+    excel: null,     // js/excel.js 提供：cmfInfo()、numbersChanged()、pickCells()
+    table: null,     // js/cmftable.js 提供：names()、setName()、showExcel()
     on: function (name, fn) { (handlers[name] = handlers[name] || []).push(fn); },
     emit: function (name, data) {
       (handlers[name] || []).forEach(function (fn) { try { fn(data); } catch (e) { console.error(e); } });
@@ -62,7 +63,10 @@
     },
     showTab: function (name) {
       Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) {
-        t.classList.toggle('is-active', t.getAttribute('data-tab') === name);
+        var on = t.getAttribute('data-tab') === name;
+        t.classList.toggle('is-active', on);
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+        if (on) $('tabName').textContent = t.getAttribute('aria-label');
       });
       Array.prototype.forEach.call(document.querySelectorAll('.page'), function (p) {
         p.hidden = p.id !== 'page-' + name;
@@ -77,10 +81,11 @@
   Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) {
     t.addEventListener('click', function () { App.showTab(t.getAttribute('data-tab')); });
   });
+  var last = null;
   try {
-    var last = localStorage.getItem('cmftool:tab');
-    if (last && $('page-' + last)) App.showTab(last);
+    last = localStorage.getItem('cmftool:tab');
   } catch (e) {}
+  App.showTab(last && $('page-' + last) ? last : 'callout');
 
   /* ---------- 重新載入外掛：換了新版的檔案後，不用重開 Illustrator ---------- */
   // Illustrator 只在載入擴充功能時執行 manifest 指定的 jsx/host.jsx，重新整理面板不會再執行。

@@ -1,4 +1,4 @@
-/* CMF Tool — Excel 分頁（CEP，含 Node.js）：綁定文字、匯入表格、CMF 清單依標註排序 */
+/* CMF Tool — 表格分頁裡的 Excel 連動（CEP，含 Node.js）：綁定文字、匯入表格、CMF 清單依標註排序 */
 (function () {
   'use strict';
 
@@ -1175,12 +1175,58 @@
     if (state.watching) { fs.unwatchFile(state.watching, onFileChanged); state.watching = null; }
   });
 
+  /* ---------- 給表格分頁用：從 Excel 檔帶入 CMF 表（只讀一次，不連動、不用開 Excel） ---------- */
+
+  // isHead(一列的文字) = 是不是標題列。回傳 { name: 檔名, cells: [[文字]], fills: [[填色 #rrggbb 或空白]] }；取消 = null
+  function pickCells(isHead) {
+    var dlg = window.cep.fs.showOpenDialogEx || window.cep.fs.showOpenDialog;
+    var res = dlg(false, false, '選擇有 CMF 表的 Excel 檔', state.excelPath ? path.dirname(state.excelPath) : (state.docFolder || ''), ['xlsx', 'xlsm']);
+    if (res.err || !res.data || !res.data.length) return Promise.resolve(null);
+    return readCells(res.data[0], isHead);
+  }
+
+  function readCells(file, isHead) {
+    return readWorkbook(file, true).then(function (wb) {
+      var out = { name: path.basename(file), cells: [], fills: [] };
+      wb.SheetNames.some(function (name) {
+        var ws = wb.Sheets[name], rg = ws && ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']) : null, r, c, head = -1, last, line;
+        if (!rg) return false;
+        var c1 = Math.min(rg.e.c, rg.s.c + 25), text = function (r, c) { var x = ws[XLSX.utils.encode_cell({ r: r, c: c })]; return x && x.v != null ? (x.w != null ? x.w : String(x.v)) : ''; };
+        for (r = rg.s.r; r <= Math.min(rg.e.r, rg.s.r + 80) && head < 0; r++) {
+          line = [];
+          for (c = rg.s.c; c <= c1; c++) line.push(text(r, c));
+          if (isHead(line)) head = r;
+        }
+        if (head < 0) return false;
+        // 到第一個整列空白的為止
+        for (last = head, r = head + 1; r <= Math.min(rg.e.r, head + 70); r++) {
+          var any = false;
+          for (c = rg.s.c; c <= c1; c++) if (text(r, c).trim()) any = true;
+          if (!any) break;
+          last = r;
+        }
+        var t = Table.buildTable(wb, { sheet: name, s: { r: head, c: rg.s.c }, e: { r: last, c: c1 } });
+        for (r = head; r <= last; r++) { out.cells.push([]); out.fills.push([]); }
+        for (r = head; r <= last; r++) for (c = rg.s.c; c <= c1; c++) { out.cells[r - head].push(''); out.fills[r - head].push(''); }
+        t.cells.forEach(function (x) {
+          var p = XLSX.utils.decode_cell(x.ref.slice(x.ref.lastIndexOf('!') + 1));
+          out.cells[p.r - head][p.c - rg.s.c] = String(x.text);
+          out.fills[p.r - head][p.c - rg.s.c] = x.fill ? '#' + x.fill.toLowerCase() : '';
+        });
+        return true;
+      });
+      return out;
+    }).catch(function (err) { throw friendly(err); });
+  }
+
   /* ---------- 給標註分頁用 ---------- */
 
   App.excel = {
     // 編號表的物件下拉選單：沒有 CMF 清單時回傳 null
     cmfInfo: function () { return refreshContext().then(function (all) { return cmfList(all.tables); }); },
-    numbersChanged: numbersChanged
+    numbersChanged: numbersChanged,
+    pickCells: pickCells,
+    readCells: readCells
   };
 
   /* ---------- 啟動 ---------- */

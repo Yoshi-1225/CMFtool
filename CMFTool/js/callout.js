@@ -304,7 +304,8 @@
   var STROKE_FIRST = { lineColor: true, badgeStrokeColor: true, dimLineColor: true };
   var picking = null, pickTimer = null, pickBusy = false, pickStart = 0;
 
-  Array.prototype.forEach.call(document.querySelectorAll('input[type=color]'), function (input) {
+  // 之後才產生的顏色欄位（表格分頁的零件清單）也用；欄位要有 id
+  App.addPicker = function (input) {
     var box = document.createElement("span");
     box.className = "colorbox";
     input.parentNode.insertBefore(box, input);
@@ -322,7 +323,8 @@
     // 顏色欄位停用時，滴管也停用
     new MutationObserver(function () { btn.disabled = input.disabled; })
       .observe(input, { attributes: true, attributeFilter: ["disabled"] });
-  });
+  };
+  Array.prototype.forEach.call(document.querySelectorAll('input[type=color]'), App.addPicker);
 
   function startPick(id, btn) {
     if (!cep) { setStatus("請在 Illustrator 中開啟此面板", true); return; }
@@ -331,6 +333,7 @@
     callHost("beginPick", null, function (r) {
       if (!r.ok) return;
       picking = id;
+      App.picking = true;
       pickStart = Date.now();
       btn.classList.add("active");
       setStatus("點一下畫布上要取色的物件（再按一次滴管或 Esc 取消）");
@@ -342,6 +345,7 @@
     clearInterval(pickTimer);
     pickTimer = null;
     picking = null;
+    App.picking = false;
     Array.prototype.forEach.call(document.querySelectorAll(".pick.active"), function (b) { b.classList.remove("active"); });
     if (cep) cep.evalScript("CMF.endPick()", function () {});
     if (msg) setStatus(msg, isError);
@@ -357,16 +361,19 @@
       if (picking !== id || !r || r.state !== "done") return;
       if (r.ok && r.hex) {
         var input = $(id);
+        stopPick(r.msg);
+        if (!input) return;
         input.value = r.hex;
         input.dispatchEvent(new Event("input"));
         input.dispatchEvent(new Event("change"));
+        return;
       }
       stopPick(r.msg, !r.ok);
     }, true);
   }
 
   // ---------- 編號表 ----------
-  // 有指定 CMF 清單時，每一列可以選擇對應的物件（名稱來自 Excel）
+  // 有 CMF 表時，每一列可以直接填零件名稱（跟表格分頁是同一份）；沒有、但有指定 Excel 的 CMF 清單時，選擇對應的物件
   var refreshing = false, refreshAgain = false;
   function refreshTable() {
     if (!cep) return;
@@ -374,8 +381,9 @@
     refreshing = true;
     run("CMF.listNumbers()", function (r) {
       var info = App.excel ? App.excel.cmfInfo() : Promise.resolve(null);
-      info.then(function (list) {
-        renderTable(r, list);
+      var own = App.table ? App.table.names() : Promise.resolve(null);
+      Promise.all([info, own]).then(function (res) {
+        renderTable(r, res[1] ? null : res[0], res[1]);
         if (App.excel) App.excel.numbersChanged(r);
       }).catch(function () { renderTable(r, null); }).then(function () {
         refreshing = false;
@@ -392,7 +400,8 @@
     return o;
   }
 
-  function renderTable(r, list) {
+  // parts：CMF 表的編號 → 名稱；list：Excel 的 CMF 清單
+  function renderTable(r, list, parts) {
     var box = $("numTable");
     var items = (r && r.items) || [];
     var names = list && !list.error ? list.names : null;
@@ -410,8 +419,12 @@
       if (items.length) meta += " · 已對應 " + linked;
       info.title = "CMF 清單：" + list.label;
     }
+    if (parts && items.length) {
+      var blank = items.filter(function (it) { return !parts[it.num]; }).length;
+      if (blank) meta += " · " + blank + " 個沒有名稱";
+    }
     info.textContent = meta;
-    $("btnLinkExcel").hidden = !!list;
+    $("btnLinkExcel").hidden = !!(list || parts);
 
     // 正在編輯某一格時不重畫，避免打字被打斷
     var active = document.activeElement;
@@ -439,6 +452,7 @@
       input.setAttribute("aria-label", "編號 " + it.num);
       input.title = "改號碼後按 Enter；號碼已存在時兩個互換";
       input.addEventListener("click", function (e) { e.stopPropagation(); });
+      input.addEventListener("focus", function () { setTimeout(function () { input.select(); }, 0); });
       input.addEventListener("keydown", function (e) {
         if (e.key === "Enter") input.blur();
         if (e.key === "Escape") { input.value = it.num; input.blur(); }
@@ -450,7 +464,27 @@
       });
       row.appendChild(input);
 
-      if (names) {
+      if (parts) {
+        var part = document.createElement("input");
+        part.type = "text";
+        part.className = "part";
+        part.value = parts[it.num] || "";
+        part.placeholder = "零件名稱";
+        part.setAttribute("spellcheck", "false");
+        part.setAttribute("aria-label", "編號 " + it.num + " 的零件名稱");
+        part.title = "零件名稱：跟表格的 Name 欄是同一個";
+        part.addEventListener("click", function (e) { e.stopPropagation(); });
+        part.addEventListener("keydown", function (e) {
+          if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) part.blur();
+          if (e.key === "Escape") { part.value = parts[it.num] || ""; part.blur(); }
+        });
+        // 還在編號表裡繼續打下一個名稱時先不寫進表格，避免 Illustrator 搶走鍵盤焦點
+        part.addEventListener("change", function () {
+          parts[it.num] = part.value;
+          App.table.setName(it.num, part.value);
+        });
+        row.appendChild(part);
+      } else if (names) {
         var sel = document.createElement("select");
         sel.setAttribute("aria-label", "編號 " + it.num + " 對應的物件");
         sel.appendChild(option("", "—", !it.key));
@@ -630,15 +664,19 @@
   $("btnRenumber").addEventListener("click", function () { callHost("renumber", readSettings(), refreshTable); });
   $("btnRefresh").addEventListener("click", refreshTable);
   $("btnLinkExcel").addEventListener("click", function () {
-    App.showTab("excel");
-    var box = $("cmfBox");
-    if (box) { box.open = true; box.scrollIntoView(); }
+    App.table.showExcel(false);
+    App.showTab("table");
   });
   $("btnSync").addEventListener("click", function () { callHost("syncAll", readSettings()); });
   $("btnRestyle").addEventListener("click", function () { callHost("restyle", readSettings()); });
   $("btnRelayout").addEventListener("click", function () { callHost("relayout"); });
   $("btnPickStyle").addEventListener("click", pickStyle);
   App.on("pickedCallout", applyPicked);   // 在尺寸分頁按「吸取樣式」、選的是標註
+  $("btnMore").addEventListener("click", function () {
+    var box = $("calloutMore");
+    box.hidden = !box.hidden;
+    $("btnMore").setAttribute("aria-expanded", box.hidden ? "false" : "true");
+  });
   $("btnSelectAll").addEventListener("click", function () { callHost("selectAll"); });
   $("btnToggle").addEventListener("click", function () { callHost("toggleLayer"); });
   $("btnSetNumber").addEventListener("click", function () {
@@ -659,7 +697,7 @@
     try { cep.addEventListener("documentAfterActivate", refreshTable); } catch (e) {}
   }
   App.on("theme", renderPreview);
-  App.on("numbers", refreshTable);   // Excel 分頁改了 CMF 清單或自動對應之後
+  App.on("numbers", refreshTable);   // Excel 連動頁改了 CMF 清單或自動對應之後
 
   // 縮放分頁縮放了文件：樣式裡跟尺寸有關的數值用同一個倍率縮放
   // （跟 host.jsx 的 scaleNote 一樣的欄位；只存檔，不觸發自動同步）

@@ -524,6 +524,10 @@ $.global.CMF = (function () {
                 else { nn = next++; oldNums.push(p.num); newNums.push(nn); }
                 if (nn !== p.num) rebuild(d, cs[i], nn, p.style);
             }
+            moveRows(d, function (n) {
+                for (var m = 0; m < oldNums.length; m++) if (oldNums[m] === n) return newNums[m];
+                return 0;
+            });
             d.selection = null;
             return res(true, "已重新編號 1–" + (next - 1), next);
         } catch (e) { return res(false, e.message); }
@@ -544,6 +548,34 @@ $.global.CMF = (function () {
             d.selection = made;
             return res(true, "已將 " + made.length + " 個標註設為 " + n);
         } catch (e) { return res(false, e.message); }
+    }
+
+    // CMF 表的列號就是標註編號：標註換了號碼，表格的列跟著換（jsx/table.jsx）。map(n) = 新的編號，0 = 沒有這個編號的標註
+    function moveRows(d, map) {
+        if ($.global.CMFTable) $.global.CMFTable.moved(d, map);
+    }
+
+    // CMF 表的列換了號碼：標註跟著換。moves = [[舊編號, 新編號], ...]
+    function mapNumbers(d, moves) {
+        var cs = allCallouts(d), i, k;
+        for (i = 0; i < cs.length; i++) {
+            var p = noteParts(cs[i]);
+            for (k = 0; k < moves.length; k++) {
+                if (moves[k][0] === p.num && moves[k][1] !== p.num) { rebuild(d, cs[i], moves[k][1], p.style); break; }
+            }
+        }
+    }
+
+    // 用到的編號和各有幾個標註
+    function numbers(d) {
+        var cs = allCallouts(d), at = {}, out = [];
+        for (var i = 0; i < cs.length; i++) {
+            var n = noteParts(cs[i]).num;
+            if (at[n] === undefined) { at[n] = out.length; out.push({ num: n, count: 0 }); }
+            out[at[n]].count++;
+        }
+        out.sort(function (a, b) { return a.num - b.num; });
+        return out;
     }
 
     function docKey(d) {
@@ -644,6 +676,7 @@ $.global.CMF = (function () {
             if (a.length === 0) return res(false, "找不到編號 " + from);
             for (i = 0; i < a.length; i++) rebuild(d, a[i], to, noteParts(a[i]).style);
             for (i = 0; i < b.length; i++) rebuild(d, b[i], from, noteParts(b[i]).style);
+            moveRows(d, function (n) { return n === from ? to : (n === to ? from : n); });
             d.selection = null;
             return res(true, b.length ? from + " 與 " + to + " 已互換" : "已將 " + from + " 改為 " + to);
         } catch (e) { return res(false, e.message); }
@@ -2108,6 +2141,12 @@ $.global.CMF = (function () {
     }
 
     return {
+        // 給 jsx/table.jsx 用
+        _: {
+            getDoc: getDoc, docKey: docKey, esc: esc, getLayer: getLayer, hexToColor: hexToColor, hasGlyph: hasGlyph,
+            openAncestors: openAncestors, restoreTemp: restoreTemp, keepState: keepState, artboardOf: artboardOf,
+            useDocCoords: useDocCoords, restoreCoords: restoreCoords, numbers: numbers, mapNumbers: mapNumbers
+        },
         beginAdd: beginAdd,
         pollAdd: pollAdd,
         endAdd: endAdd,
@@ -2142,4 +2181,10 @@ $.global.CMF = (function () {
         loadSettings: loadSettings,
         saveSettings: saveSettings
     };
+})();
+
+// CMF 表（內建表格）。面板每次載入都會重新執行 host.jsx，table.jsx 也跟著換成新的
+(function () {
+    var f = File(File($.fileName).parent.fsName + "/table.jsx");
+    if (f.exists) $.evalFile(f);
 })();

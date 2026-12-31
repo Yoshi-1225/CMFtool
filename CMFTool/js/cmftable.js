@@ -1,0 +1,927 @@
+/* CMF Tool — 表格分頁：內建的 CMF 表和標題欄，不需要 Excel
+ * 資料存在 .ai 裡（jsx/table.jsx），這裡只是編輯：零件清單的每一列 = 一個標註編號。
+ * 什麼時候寫進 Illustrator：游標離開清單、標題欄的欄位時。打字中途不寫，因為 Illustrator 執行腳本時會搶走鍵盤焦點（見 App.typing）；
+ * 用滑鼠做的（排序、刪除、選顏色）馬上寫。
+ * 面板寬的時候一列攤開成一行（像試算表），窄的時候點一列展開；同一份 HTML，由 css 切換。 */
+(function () {
+  'use strict';
+
+  var App = window.CMFApp;
+  var cep = App.cep;
+  var $ = function (id) { return document.getElementById(id); };
+  var list = $('tblRows');
+  var DEFAULTS = 'cmftool:tableDefaults';
+
+  // k = 資料的欄位；say = 表格上的標題，給說明用
+  var FIELDS = [
+    { k: 'name', t: '名稱', say: 'Name' }, { k: 'qty', t: '數量', say: 'Qty' }, { k: 'color', t: '顏色', say: 'Color' },
+    { k: 'mat', t: '材質', say: 'Material' }, { k: 'fin', t: '加工', say: 'Finishing' }, { k: 'tex', t: '質感', say: 'Texture' },
+    { k: 'note', t: '備註', say: 'Note' }
+  ];
+  var KEYS = FIELDS.map(function (f) { return f.k; });
+  var INFO = ['company', 'dept', 'model', 'designer', 'date', 'rev'];
+
+  // 下拉選項的預設值。自己新增、移掉的存在這台電腦（OPTIONS）；文件裡用過但不在選項裡的，接在後面
+  var OPTIONS = 'cmftool:tableOptions';
+  var COMMON = {
+    color: ['Black', 'Natural Silver', 'Translucent White'],
+    mat: ['Plastic', 'Metal', 'Rubber', 'PC'],
+    fin: ['Painting', 'Original', 'PVD', 'Transparent', 'Molded', 'Anodized'],
+    tex: ['Matte', 'Polished', 'Glossy'],
+    note: ['Ref color chip', 'Sample ready', 'with Pearl pigment', 'with Silver pigment', 'Visual tone reference', 'Text Printing']
+  };
+  var HEX = {
+    black: '#000000', white: '#ffffff', gray: '#808080', grey: '#808080', 'dark gray': '#404040', 'light gray': '#d0d0d0',
+    silver: '#c0c0c0', 'natural silver': '#bfbfbf', gold: '#d4af37', 'rose gold': '#b76e79', champagne: '#e3cfb4',
+    'space gray': '#535458', gunmetal: '#4a4e52', red: '#c8202f', blue: '#1f4fa3', navy: '#1b2a4a', green: '#2e7d4f',
+    yellow: '#f2c230', orange: '#e8762c', brown: '#6b4a32',
+    '黑': '#000000', '黑色': '#000000', '白': '#ffffff', '白色': '#ffffff', '灰': '#808080', '灰色': '#808080', '銀': '#c0c0c0', '銀色': '#c0c0c0',
+    '金': '#d4af37', '金色': '#d4af37', '紅色': '#c8202f', '藍色': '#1f4fa3', '綠色': '#2e7d4f'
+  };
+
+  var S = {
+    doc: null, name: '', nums: [], table: null, info: null,
+    dirty: false, saving: false, again: false,
+    moved: {},          // 還沒寫進文件的換號碼：原本的編號 → 現在的
+    open: 0             // 展開的那一列（編號）
+  };
+
+  /* ==================== 小工具 ==================== */
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function trim(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); }
+  function byNum(a, b) { return a.n - b.n; }
+  function blankRow(n) { return { n: n, name: '', qty: '', color: '', hex: '', mat: '', fin: '', tex: '', note: '' }; }
+
+  function host(fn, obj) {
+    return new Promise(function (resolve) {
+      if (!cep) return resolve({ ok: false, msg: '請在 Illustrator 中開啟此面板' });
+      var arg = obj === undefined ? '' : JSON.stringify(typeof obj === 'string' ? obj : JSON.stringify(obj))
+        .replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+      cep.evalScript('CMFTable.' + fn + '(' + arg + ')', function (raw) {
+        var r;
+        try { r = JSON.parse(raw); } catch (e) { r = { ok: false, msg: '腳本錯誤：' + raw }; }
+        resolve(r);
+      });
+    });
+  }
+
+  /* ==================== 貼上、匯入的內容 → 列（不碰畫面） ==================== */
+
+  var HEADS = {
+    n: /^(item|no\.?|#|序號|編號|項次)$/i, name: /^(name|part( ?name)?|parts|component|名稱|物件|物件名稱|零件|零件名稱|品名|部位)$/i,
+    qty: /^(qty\.?|q'?ty|quantity|數量)$/i, color: /^(colou?r|顏色|色彩|顏色名稱)$/i, mat: /^(materials?|材質|材料)$/i,
+    fin: /^(finish(ing)?|process|surface( finish)?|加工|處理|表面處理|製程)$/i, tex: /^(texture|gloss|質感|紋理|咬花|光澤)$/i,
+    note: /^(notes?|remarks?|comments?|備註|說明)$/i
+  };
+
+  // 一列標題 → { name: 1, qty: 2, ... , sw: 色塊那一欄 }；認得的不到 3 個、沒有名稱就不是標題列
+  function headerMap(cells) {
+    var map = {}, n = 0;
+    cells.forEach(function (c, i) {
+      var t = trim(c);
+      Object.keys(HEADS).forEach(function (k) { if (map[k] === undefined && HEADS[k].test(t)) { map[k] = i; n++; } });
+    });
+    if (n < 3 || map.name === undefined) return null;
+    // 色塊：Color 右邊沒有標題的那一欄
+    if (map.color !== undefined && map.color + 1 < cells.length && !trim(cells[map.color + 1])) map.sw = map.color + 1;
+    return map;
+  }
+
+  // Excel 複製的文字：Tab 分欄、換行分列，格子裡有換行時前後有引號
+  function parseTsv(text) {
+    var rows = [], row = [], cell = '', q = false, i, c;
+    text = String(text).replace(/\r\n?/g, '\n').replace(/\n$/, '');
+    for (i = 0; i < text.length; i++) {
+      c = text.charAt(i);
+      if (q) {
+        if (c === '"' && text.charAt(i + 1) === '"') { cell += '"'; i++; }
+        else if (c === '"') q = false;
+        else cell += c;
+      } else if (c === '"' && cell === '') q = true;
+      else if (c === '\t') { row.push(cell); cell = ''; }
+      else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+      else cell += c;
+    }
+    row.push(cell);
+    rows.push(row);
+    return rows;
+  }
+
+  // 整張表：回傳列（n = 序號，沒有序號的接在後面）；看不出是整張表時回傳 null
+  // fills：跟 cells 一樣大的填色（從 Excel 檔讀時才有）
+  function rowsFrom(cells, fills) {
+    var map = null, start = 0, i, w = 0;
+    for (i = 0; i < Math.min(cells.length, 5) && !map; i++) { map = headerMap(cells[i]); if (map) start = i + 1; }
+    cells.forEach(function (r) { w = Math.max(w, r.length); });
+    if (!map) {
+      // 沒有標題列：第一欄都是數字、欄數跟這張表一樣（有沒有色塊那一欄都可以）
+      if (w < 8 || w > 9 || !cells.every(function (r) { return /^\s*\d+\s*$/.test(r[0]); })) return null;
+      map = { n: 0 };
+      KEYS.forEach(function (k, j) { map[k] = j + 1 + (w === 9 && j > 2 ? 1 : 0); });
+      if (w === 9) map.sw = 4;
+    }
+    var out = [], used = {}, max = 0;
+    cells.slice(start).forEach(function (r, ri) {
+      var row = blankRow(0), any = false;
+      KEYS.forEach(function (k) { if (map[k] !== undefined) { row[k] = trim(r[map[k]]); if (row[k]) any = true; } });
+      if (!any) return;
+      var f = fills && fills[start + ri];
+      if (f && map.sw !== undefined && f[map.sw]) row.hex = f[map.sw];
+      else if (row.color) row.hex = HEX[row.color.toLowerCase()] || '';
+      var n = map.n === undefined ? 0 : parseInt(r[map.n], 10);
+      row.n = n > 0 && !used[n] ? n : 0;
+      if (row.n) { used[row.n] = true; max = Math.max(max, row.n); }
+      out.push(row);
+    });
+    out.forEach(function (r) { if (!r.n) r.n = ++max; });
+    return out.length ? out.sort(byNum) : null;
+  }
+
+  /* ==================== 資料 ==================== */
+
+  function rowAt(n) { return S.table ? S.table.rows.filter(function (r) { return r.n === n; })[0] || null : null; }
+  function hasCallout(n) { return S.nums.some(function (x) { return x.num === n; }); }
+
+  // 清單顯示的列：表格的列，加上還沒有列的標註編號（ghost：填了東西才會進表格）
+  function shown() {
+    var rows = S.table.rows.slice(), have = {};
+    rows.forEach(function (r) { have[r.n] = true; });
+    S.nums.forEach(function (x) { if (!have[x.num]) { var g = blankRow(x.num); g.ghost = true; rows.push(g); } });
+    return rows.sort(byNum);
+  }
+
+  // 要改這一列：還沒進表格的先放進去
+  function ensure(n) {
+    var r = rowAt(n);
+    if (!r) { r = blankRow(n); S.table.rows.push(r); S.table.rows.sort(byNum); }
+    return r;
+  }
+
+  // 換號碼：列和標註一起換。map = { 舊: 新 }
+  function applyMoves(map) {
+    var to = function (n) { return map[n] || n; };
+    S.table.rows.forEach(function (r) { r.n = to(r.n); });
+    S.table.rows.sort(byNum);
+    S.nums.forEach(function (x) {
+      var from = x.from || x.num;
+      x.num = to(x.num);
+      x.from = from;
+      S.moved[from] = x.num;
+    });
+    if (S.open) S.open = to(S.open);
+  }
+
+  // 照新的順序排：號碼還是原本那幾個
+  function reorder(order) {
+    var nums = order.map(function (r) { return r.n; }).sort(function (a, b) { return a - b; }), map = {};
+    order.forEach(function (r, i) { map[r.n] = nums[i]; });
+    applyMoves(map);
+  }
+
+  function autoTitle(model) { return model ? model + '-CMF' : 'CMF'; }
+
+  // 檔名開頭當型號：AB123-CMF_v3.ai → AB123；還沒存檔的文件沒有
+  function modelFromName(name) {
+    return /\.(ai|ait|pdf|eps|svg)$/i.test(name) ? name.replace(/\.[^.]+$/, '').split(/[\s_\-]+/)[0] : '';
+  }
+
+  function today() {
+    var d = new Date(), p = function (v) { return ('0' + v).slice(-2); };
+    return d.getFullYear() + '/' + p(d.getMonth() + 1) + '/' + p(d.getDate());
+  }
+
+  // 下拉選項：{ color: [...], ..., hex: { 自己新增的顏色名稱: 色塊 } }，沒改過的欄位用 COMMON
+  function loadOptions() { try { return JSON.parse(localStorage.getItem(OPTIONS)) || {}; } catch (e) { return {}; } }
+  function saveOptions(o) { try { localStorage.setItem(OPTIONS, JSON.stringify(o)); } catch (e) {} }
+  function options(k) { return loadOptions()[k] || COMMON[k] || []; }
+  function hasOption(k, text) {
+    var t = trim(text).toLowerCase();
+    return options(k).some(function (v) { return v.toLowerCase() === t; });
+  }
+  function addOption(k, text, hex) {
+    var o = loadOptions(), t = trim(text);
+    if (!t || hasOption(k, t)) return;
+    o[k] = options(k).concat(t);
+    saveOptions(o);
+    if (k === 'color') keepHex(t, hex);
+  }
+  function removeOption(k, text) {
+    var o = loadOptions(), t = text.toLowerCase();
+    o[k] = options(k).filter(function (v) { return v.toLowerCase() !== t; });
+    if (k === 'color' && o.hex) delete o.hex[t];
+    saveOptions(o);
+  }
+  // 自己新增的顏色記住選過的色塊，下次選這個名稱就帶出來
+  function keepHex(name, hex) {
+    var o = loadOptions(), t = trim(name).toLowerCase();
+    if (!hex || HEX[t] || !hasOption('color', t)) return;
+    o.hex = o.hex || {};
+    o.hex[t] = hex;
+    saveOptions(o);
+  }
+
+  function loadDefaults() { try { return JSON.parse(localStorage.getItem(DEFAULTS)) || {}; } catch (e) { return {}; } }
+  function saveDefaults() {
+    var i = S.info || {}, d = loadDefaults();
+    ['company', 'dept', 'designer'].forEach(function (k) { if (i[k]) d[k] = i[k]; });
+    if (S.table) d.st = { accent: S.table.st.accent, font: S.table.st.font, bold: S.table.st.bold };
+    try { localStorage.setItem(DEFAULTS, JSON.stringify(d)); } catch (e) {}
+  }
+
+  function newInfo() {
+    var d = loadDefaults();
+    return { company: d.company || '', dept: d.dept || '', model: modelFromName(S.name), designer: d.designer || '',
+             date: today(), rev: '1.0', st: S.table ? copyStyle(S.table.st) : (d.st || {}) };
+  }
+  function copyStyle(st) { return { size: st.size, accent: st.accent, font: st.font, bold: st.bold }; }
+
+  /* ==================== 讀、寫 Illustrator ==================== */
+
+  // 正在這個分頁的欄位裡打字
+  function editing() {
+    var a = document.activeElement;
+    return App.typing() && ($('tblView').contains(a) || $('numTable').contains(a));
+  }
+  // 正在選色：選色視窗開著時重畫清單，視窗會被關掉
+  function coloring() {
+    var a = document.activeElement;
+    return !!a && a.type === 'color' && $('tblView').contains(a);
+  }
+
+  var loading = null;
+  function load() {
+    if (loading) return loading;
+    if (S.dirty || S.saving || App.picking) return Promise.resolve();
+    loading = host('read').then(function (r) {
+      loading = null;
+      if (S.dirty || S.saving) return;            // 讀的時候又改了：等寫完再讀
+      if (!r.ok) { if (cep) App.setStatus(r.msg, true); return; }
+      var other = r.doc !== S.doc;
+      if (other) S.open = 0;
+      S.doc = r.doc;
+      S.name = r.name || '';
+      S.nums = r.nums || [];
+      S.table = r.table || null;
+      S.info = r.info || null;
+      S.moved = {};
+      if (other || !(editing() || coloring())) render(); else S.stale = true;
+    });
+    return loading;
+  }
+
+  function touch() {
+    S.dirty = true;
+    renderMeta();
+  }
+
+  // msg：寫好之後狀態列顯示的字
+  function commit(msg) {
+    if (!S.table && !S.info) return Promise.resolve();
+    if (S.saving) { S.again = msg || true; return Promise.resolve(); }
+    var moves = Object.keys(S.moved).filter(function (k) { return S.moved[k] !== +k; }).map(function (k) { return [+k, S.moved[k]]; });
+    S.saving = true;
+    S.dirty = false;
+    S.moved = {};
+    S.nums.forEach(function (x) { delete x.from; });
+    saveDefaults();
+    return host('save', { doc: S.doc, table: S.table, info: S.info, moves: moves }).then(function (r) {
+      S.saving = false;
+      if (!r.ok) {
+        S.again = false;
+        App.setStatus(r.msg, true);
+        if (!r.other) {                                   // 還沒寫進去：留著，下次再試
+          S.dirty = true;
+          if (!Object.keys(S.moved).length) {
+            moves.forEach(function (m) { S.moved[m[0]] = m[1]; S.nums.forEach(function (x) { if (x.num === m[1]) x.from = m[0]; }); });
+          }
+          renderMeta();
+          return;
+        }
+      } else {
+        App.setStatus(msg || (r.changed ? '表格已更新' : '就緒'));
+      }
+      if (S.again && !r.other) { var m = S.again; S.again = false; return commit(m === true ? '' : m); }
+      if (S.dirty) return;
+      return load().then(function () { if (moves.length || r.created) App.emit('numbers'); });
+    });
+  }
+
+  // 游標離開之後才寫；移到同一個分頁的另一格、正在選色時繼續等。picked：顏色選好了
+  function commitSoon(picked) {
+    setTimeout(function () {
+      if (editing() || App.picking || (picked !== true && coloring())) return;
+      if (S.dirty) commit();
+      else if (S.stale) render();
+    }, 80);
+  }
+
+  /* ==================== 畫面 ==================== */
+
+  function renderMeta() {
+    if (!S.table) return;
+    var n = S.table.rows.length, meta = $('tblMeta');
+    var ghosts = shown().length - n;
+    meta.classList.toggle('warn', S.dirty);
+    meta.textContent = S.dirty ? '點面板空白處就會更新到表格' : n + ' 列' + (ghosts ? '，' + ghosts + ' 個標註還沒填' : '');
+  }
+
+  function render() {
+    S.stale = false;
+    hideSuggest();
+    $('tblEmpty').hidden = !!S.table;
+    $('tblBody').hidden = !S.table;
+    $('btnTblNew').disabled = $('btnTblImport').disabled = !S.doc;
+    $('tblEmptyHint').textContent = !S.doc ? '請先開啟 Illustrator 文件'
+      : S.nums.length ? '會先幫 ' + S.nums.length + ' 個標註編號各列一列' : '直接在這裡填，資料存在 .ai 裡，不需要 Excel';
+    if (!S.table) return;
+    setValue($('tblTitle'), S.table.title);
+    renderRows();
+    renderMeta();
+    $('tblInfoFields').hidden = !S.info;
+    $('btnTblInfoAdd').hidden = !!S.info;
+    if (S.info) INFO.forEach(function (k) { setValue($('tblInfo_' + k), S.info[k]); });
+    setValue($('tblSize'), String(S.table.st.size || ''));
+    $('tblAccent').value = (S.table.st.accent || '#136ab2').toLowerCase();
+    fillFonts();
+  }
+
+  function setValue(input, v) { if (document.activeElement !== input) input.value = v == null ? '' : v; }
+
+  var GRIP = '<svg viewBox="0 0 10 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="4" r="1.1"/><circle cx="7" cy="4" r="1.1"/><circle cx="3" cy="8" r="1.1"/><circle cx="7" cy="8" r="1.1"/><circle cx="3" cy="12" r="1.1"/><circle cx="7" cy="12" r="1.1"/></svg>';
+  var X = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>';
+  var COPY = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.5a1.5 1.5 0 0 0-1.5-1H4a1.5 1.5 0 0 0-1.5 1.5v5a1.5 1.5 0 0 0 1 1.5"/></svg>';
+  var BIN = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>';
+
+  function iconButton(svg, title, fn) {
+    var b = el('button', 'icon-btn');
+    b.type = 'button';
+    b.innerHTML = svg;
+    b.title = title;
+    b.setAttribute('aria-label', title.split('：')[0]);
+    b.addEventListener('click', function (e) { e.stopPropagation(); fn(); });
+    return b;
+  }
+
+  function renderRows() {
+    list.innerHTML = '';
+    var rows = shown();
+    if (!rows.length) { list.appendChild(el('div', 'empty', '還沒有零件，按「新增一列」，或從 Excel 複製整張表貼上')); return; }
+    var head = el('div', 'trow-head');
+    ['', '編號'].concat(FIELDS.map(function (f) { return f.t; }), ['']).forEach(function (t, i) { head.appendChild(el('span', i > 1 && FIELDS[i - 2] ? 'c-' + FIELDS[i - 2].k : '', t)); });
+    list.appendChild(head);
+    rows.forEach(function (r) { list.appendChild(rowEl(r)); });
+  }
+
+  function rowEl(r) {
+    var row = el('div', 'trow' + (r.ghost ? ' is-ghost' : '') + (r.n === S.open ? ' open' : ''));
+    row.setAttribute('data-n', r.n);
+
+    var top = el('div', 'trow-top');
+    var grip = el('span', 'grip');
+    grip.innerHTML = GRIP;
+    grip.title = '拖曳換順序：標註的編號跟著換';
+    grip.addEventListener('pointerdown', function (e) { startDrag(e, row, r.n); });
+    top.appendChild(grip);
+
+    var num = el('input', 'tnum');
+    num.type = 'number';
+    num.min = '1';
+    num.setAttribute('data-scrub', 'off');
+    num.value = r.n;
+    num.title = '標註編號：改成已經有的號碼時，兩列互換，標註也跟著換';
+    num.setAttribute('aria-label', '編號 ' + r.n);
+    num.addEventListener('click', function (e) { e.stopPropagation(); });
+    num.addEventListener('focus', function () { setTimeout(function () { num.select(); }, 0); });
+    num.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') num.blur();
+      if (e.key === 'Escape') { num.value = r.n; num.blur(); }
+    });
+    num.addEventListener('change', function () { setTimeout(function () { changeNum(r.n, parseInt(num.value, 10)); }, 0); });
+    top.appendChild(num);
+
+    var chip = el('span', 'tsw'), name = el('span', 'tname'), sum = el('span', 'tsum');
+    top.appendChild(chip);
+    top.appendChild(name);
+    top.appendChild(sum);
+    var toggle = el('button', 'chev');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-label', '展開編號 ' + r.n);
+    top.appendChild(toggle);
+    top.addEventListener('click', function () { setOpen(S.open === r.n ? 0 : r.n, 'name'); });
+    row.appendChild(top);
+
+    function paint() {
+      var d = rowAt(r.n) || r;
+      chip.style.background = d.hex || '';
+      chip.classList.toggle('none', !d.hex);
+      name.textContent = d.name || '未填名稱';
+      name.classList.toggle('is-empty', !d.name);
+      sum.textContent = [d.color, d.mat, d.fin, d.tex].filter(Boolean).join(' · ');
+      row.classList.toggle('is-ghost', !rowAt(r.n));
+    }
+
+    var fields = el('div', 'tfields');
+    FIELDS.forEach(function (f) {
+      var box = el('div', 'tf c-' + f.k), id = 'tf-' + f.k + '-' + r.n, input = el('input'), lab = el('label', 'tl', f.t);
+      lab.htmlFor = id;
+      input.id = id;
+      input.type = 'text';
+      input.value = r[f.k];
+      input.setAttribute('data-k', f.k);
+      input.setAttribute('spellcheck', 'false');
+      input.setAttribute('autocomplete', 'off');
+      if (f.k === 'qty') { input.setAttribute('data-ime', 'off'); input.setAttribute('inputmode', 'decimal'); }
+      input.title = '表格的 ' + f.say + ' 欄';
+      input.addEventListener('input', function () {
+        ensure(r.n)[f.k] = input.value;
+        if (f.k === 'color') guessHex(input.value);
+        touch();
+        paint();
+        if (COMMON[f.k]) suggest(input, f.k);
+      });
+      if (COMMON[f.k]) {
+        input.classList.add('has-list');
+        input.addEventListener('focus', function () {
+          suggest(input, f.k, true);
+          setTimeout(function () { if (document.activeElement === input) input.select(); }, 0);    // 直接打字就換掉原本的
+        });
+        input.addEventListener('click', function () { if (sg.box.hidden) suggest(input, f.k, true); });
+      }
+      input.addEventListener('blur', hideSuggest);
+      input.addEventListener('keydown', function (e) { onKey(e, input, f.k, r.n); });
+      input.addEventListener('paste', function (e) { onPaste(e, r.n, f.k); });
+      box.appendChild(lab);
+      if (f.k === 'color') {
+        var pair = el('div', 'pair');
+        pair.appendChild(input);
+        pair.appendChild(colorEl());
+        box.appendChild(pair);
+      } else box.appendChild(input);
+      fields.appendChild(box);
+    });
+
+    // 色塊：選顏色、從畫布取色、清掉。autoHex = 照顏色名稱猜的，改名稱時可以跟著換
+    var colorInput, clear, autoHex = !r.hex || r.hex.toLowerCase() === hexOf(r.color, r.n).toLowerCase();
+    function colorEl() {
+      var wrap = el('span', 'tcolor');
+      colorInput = el('input');
+      colorInput.type = 'color';
+      colorInput.id = 'tf-hex-' + r.n;
+      colorInput.title = '表格上的色塊';
+      colorInput.value = r.hex || '#ffffff';
+      wrap.appendChild(colorInput);
+      App.addPicker(colorInput);
+      colorInput.addEventListener('input', function () { autoHex = false; setHex(colorInput.value); });
+      colorInput.addEventListener('change', function () { autoHex = false; setHex(colorInput.value); keepHex(ensure(r.n).color, colorInput.value); commitSoon(true); });
+      clear = iconButton(X, '不要色塊：例如透明的零件', function () { autoHex = false; setHex(''); commitSoon(); });
+      clear.classList.add('tclear');
+      wrap.appendChild(clear);
+      // 按 Tab 從 Color 直接到 Material：停在按鈕上會被當成填完了，表格先寫進去，焦點就不見了
+      Array.prototype.forEach.call(wrap.querySelectorAll('input, button'), function (e) { e.tabIndex = -1; });
+      wrap.classList.toggle('none', !r.hex);
+      return wrap;
+    }
+    function setHex(hex) {
+      ensure(r.n).hex = hex;
+      if (hex) colorInput.value = hex;
+      clear.parentNode.classList.toggle('none', !hex);
+      touch();
+      paint();
+    }
+    row._setHex = setHex;
+    function guessHex(text) {
+      if (!autoHex) return;
+      setHex(hexOf(text, r.n));
+    }
+
+    var acts = el('div', 'tacts');
+    acts.appendChild(iconButton(COPY, '複製這一列：放在下一列，後面的編號往後移', function () { duplicate(r.n); }));
+    acts.appendChild(iconButton(BIN, r.ghost ? '這個編號還沒有資料' : '刪除這一列：沒有標註的編號，後面的會往前遞補', function () { removeRow(r.n); }));
+    fields.appendChild(acts);
+    row.appendChild(fields);
+    paint();
+    return row;
+  }
+
+  // 顏色名稱 → 色塊：先用文件裡同名的，再用常用的
+  function hexOf(text, n) {
+    var t = trim(text).toLowerCase(), same;
+    if (!t) return '';
+    same = S.table.rows.filter(function (r) { return r.n !== n && r.hex && trim(r.color).toLowerCase() === t; })[0];
+    return same ? same.hex : HEX[t] || (loadOptions().hex || {})[t] || '';
+  }
+
+  function setOpen(n, field) {
+    S.open = n;
+    Array.prototype.forEach.call(list.querySelectorAll('.trow'), function (e) {
+      e.classList.toggle('open', +e.getAttribute('data-n') === n);
+    });
+    if (n && field) focusField(n, field);
+    else if (!n) commitSoon();
+  }
+
+  function focusField(n, k) {
+    var e = $('tf-' + k + '-' + n);
+    if (!e) return false;
+    if (S.open !== n) setOpen(n);
+    e.focus();
+    e.select();
+    if (e.scrollIntoViewIfNeeded) e.scrollIntoViewIfNeeded(false);
+    return true;
+  }
+
+  /* ---------- 列的動作 ---------- */
+
+  function addRow() {
+    var n = shown().reduce(function (m, r) { return Math.max(m, r.n); }, 0) + 1;
+    S.table.rows.push(blankRow(n));
+    S.open = n;
+    touch();
+    renderRows();
+    focusField(n, 'name');
+  }
+
+  function changeNum(from, to) {
+    if (!(to > 0) || to === from) { renderRows(); return; }
+    var map = {}, swap = rowAt(to) || hasCallout(to);
+    map[from] = to;
+    if (swap) map[to] = from;
+    applyMoves(map);
+    touch();
+    renderRows();
+    commit(swap ? from + ' 與 ' + to + ' 已互換' : '已將 ' + from + ' 改為 ' + to);
+  }
+
+  function duplicate(n) {
+    var rows = shown(), max = rows[rows.length - 1].n + 1, src = rowAt(n) || blankRow(n), copy = {}, k;
+    for (k in src) copy[k] = src[k];
+    copy.n = max;
+    S.table.rows.push(copy);
+    var i = rows.map(function (r) { return r.n; }).indexOf(n);
+    rows.splice(i + 1, 0, copy);
+    var next = i + 2 < rows.length ? rows[i + 2].n : max;
+    reorder(rows);
+    S.open = next;
+    touch();
+    renderRows();
+    commit('已複製編號 ' + n);
+  }
+
+  function removeRow(n) {
+    var r = rowAt(n);
+    if (!r) { App.setStatus('編號 ' + n + ' 是標註，在表格裡還沒有資料'); return; }
+    S.table.rows.splice(S.table.rows.indexOf(r), 1);
+    if (S.open === n) S.open = 0;
+    var msg;
+    if (hasCallout(n)) msg = '已清空編號 ' + n + '（標註還在；先刪掉標註再刪這一列，後面的編號才會遞補）';
+    else {
+      var map = {};
+      shown().forEach(function (x) { if (x.n > n) map[x.n] = x.n - 1; });
+      applyMoves(map);
+      msg = '已刪除編號 ' + n;
+    }
+    touch();
+    renderRows();
+    commit(msg);
+  }
+
+  /* ---------- 拖曳排序 ---------- */
+  var drag = null;
+  function startDrag(e, row, n) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    drag = { n: n, row: row, id: e.pointerId, y: e.clientY, at: -1, moved: false };
+    window.addEventListener('pointermove', onDrag);
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', cancelDrag);
+    window.addEventListener('keydown', dragKey, true);
+  }
+  function rowEls() { return Array.prototype.slice.call(list.querySelectorAll('.trow')); }
+  function onDrag(e) {
+    if (!drag || (!drag.moved && Math.abs(e.clientY - drag.y) < 4)) return;
+    if (!drag.moved) { drag.moved = true; drag.row.classList.add('dragging'); }
+    var els = rowEls(), at = els.length;
+    for (var i = 0; i < els.length; i++) {
+      var b = els[i].getBoundingClientRect();
+      if (e.clientY < (b.top + b.bottom) / 2) { at = i; break; }
+    }
+    drag.at = at;
+    els.forEach(function (x, j) {
+      x.classList.toggle('drop-before', j === at);
+      x.classList.toggle('drop-after', at === els.length && j === at - 1);
+    });
+  }
+  function stopDrag() {
+    window.removeEventListener('pointermove', onDrag);
+    window.removeEventListener('pointerup', endDrag);
+    window.removeEventListener('pointercancel', cancelDrag);
+    window.removeEventListener('keydown', dragKey, true);
+    rowEls().forEach(function (x) { x.classList.remove('drop-before', 'drop-after', 'dragging'); });
+    var d = drag;
+    drag = null;
+    return d;
+  }
+  function cancelDrag() { stopDrag(); }
+  function dragKey(e) { if (e.key === 'Escape') { e.stopPropagation(); stopDrag(); } }
+  function endDrag() {
+    var d = stopDrag();
+    if (!d || !d.moved) return;
+    var rows = shown(), i = rows.map(function (r) { return r.n; }).indexOf(d.n), at = d.at > i ? d.at - 1 : d.at;
+    if (i < 0 || at === i) return;
+    rows.splice(at, 0, rows.splice(i, 1)[0]);
+    reorder(rows);
+    touch();
+    renderRows();
+    commit('順序已更新，標註編號跟著換了');
+  }
+
+  /* ---------- 鍵盤、貼上 ---------- */
+  // Enter：同一欄的下一列（跟試算表一樣），最後一列就寫進表格。Esc：離開欄位
+  function onKey(e, input, k, n) {
+    if (suggestKey(e)) return;
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      var rows = shown(), i = rows.map(function (r) { return r.n; }).indexOf(n);
+      if (i < 0 || i + 1 >= rows.length || !focusField(rows[i + 1].n, k)) input.blur();
+    } else if (e.key === 'Escape') input.blur();
+  }
+
+  // 從 Excel 複製好幾格貼上：整張表 = 照標題（或序號）放進對應的列；其他 = 從這一格往右、往下填
+  function onPaste(e, n, k) {
+    var text = e.clipboardData && e.clipboardData.getData('text/plain');
+    if (!text || !/[\t\n]/.test(text.replace(/[\r\n]+$/, ''))) return;
+    e.preventDefault();
+    var cells = parseTsv(text), whole = rowsFrom(cells);
+    if (whole) mergeRows(whole);
+    else {
+      var rows = shown(), i = rows.map(function (r) { return r.n; }).indexOf(n), c0 = KEYS.indexOf(k), max = rows[rows.length - 1].n;
+      // 貼的範圍蓋過 Color 時，右邊空白的那一欄是色塊
+      var skip = c0 <= 2 ? 3 - c0 : -1;
+      if (skip >= 0 && !(cells[0].length > skip && cells.every(function (r) { return !trim(r[skip]); }))) skip = -1;
+      cells.forEach(function (r, j) {
+        var row = ensure(i + j < rows.length ? rows[i + j].n : ++max), c = c0;
+        r.forEach(function (v, x) {
+          if (x === skip || c >= KEYS.length) return;
+          row[KEYS[c]] = trim(v);
+          if (KEYS[c] === 'color' && !row.hex) row.hex = hexOf(v, row.n);
+          c++;
+        });
+      });
+    }
+    touch();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    renderRows();
+    commit('已貼上 ' + (whole || cells).length + ' 列');
+  }
+
+  function mergeRows(rows) {
+    rows.forEach(function (r) {
+      var old = ensure(r.n), hex = r.hex || (r.color === old.color ? old.hex : '');
+      KEYS.forEach(function (k) { old[k] = r[k]; });
+      old.hex = hex;
+    });
+  }
+
+  /* ---------- 建議清單 ---------- */
+  // items：{ t: 文字, opt: 在選項裡（可以移掉）, add: 「加入選項」那一行 }
+  var sg = { box: el('div', 'suggest'), input: null, k: '', items: [], at: -1 };
+  sg.box.hidden = true;
+  document.body.appendChild(sg.box);
+  sg.box.addEventListener('mousedown', function (e) {
+    e.preventDefault();                                   // 游標留在欄位裡
+    var o = e.target;
+    while (o && o !== sg.box && !o.hasAttribute('data-i')) o = o.parentNode;
+    if (!o || o === sg.box || e.button) return;
+    var i = +o.getAttribute('data-i');
+    if (e.target.classList.contains('sg-x')) {
+      removeOption(sg.k, sg.items[i].t);
+      suggest(sg.input, sg.k, true);
+    } else choose(i);
+  });
+
+  function suggest(input, k, all) {
+    var typed = trim(input.value), q = typed.toLowerCase(), seen = {}, items = [];
+    var add = function (v, opt) {
+      var t = trim(v), key = t.toLowerCase();
+      if (!t || seen[key]) return;
+      seen[key] = true;
+      if (all || !q || key.indexOf(q) >= 0) items.push({ t: t, opt: opt });
+    };
+    options(k).forEach(function (v) { add(v, true); });
+    // 正在打的字就在這一列裡，不算用過的
+    S.table.rows.forEach(function (r) { if (trim(r[k]).toLowerCase() !== q) add(r[k], false); });
+    if (q && !hasOption(k, typed)) items.push({ t: typed, add: true });
+    sg.input = input;
+    sg.k = k;
+    sg.items = items;
+    sg.at = -1;
+    if (!items.length) { sg.box.hidden = true; return; }
+    sg.box.innerHTML = '';
+    items.forEach(function (it, i) {
+      var o = el('div', 'sg' + (it.add ? ' sg-add' : '') + (!it.add && it.t.toLowerCase() === q ? ' is-cur' : ''));
+      o.setAttribute('data-i', i);
+      if (k === 'color' && !it.add) {
+        var c = el('span', 'tsw'), hex = hexOf(it.t, 0);
+        c.style.background = hex;
+        if (!hex) c.classList.add('none');
+        o.appendChild(c);
+      }
+      o.appendChild(el('span', 'sg-t', it.add ? '＋ 加入選項「' + it.t + '」' : it.t));
+      if (it.opt) {
+        var x = el('span', 'sg-x', '×');
+        x.title = '從選項移掉（表格裡已經填的不會變）';
+        o.appendChild(x);
+      }
+      sg.box.appendChild(o);
+    });
+    sg.box.hidden = false;
+    var b = input.getBoundingClientRect(), h = sg.box.offsetHeight, vh = document.documentElement.clientHeight;
+    sg.box.style.minWidth = b.width + 'px';
+    sg.box.style.left = Math.max(4, Math.min(b.left, document.documentElement.clientWidth - sg.box.offsetWidth - 4)) + 'px';
+    sg.box.style.top = (b.bottom + h + 34 > vh && b.top - h > 4 ? b.top - h - 3 : b.bottom + 3) + 'px';
+  }
+  function hideSuggest() { sg.box.hidden = true; sg.input = null; sg.at = -1; }
+  function choose(i) {
+    var input = sg.input;
+    if (!input) return;
+    var it = sg.items[i], row = it.add && S.table.rows.filter(function (r) { return trim(r[sg.k]) === it.t && r.hex; })[0];
+    if (it.add) {
+      addOption(sg.k, it.t, row ? row.hex : '');
+      App.setStatus('「' + it.t + '」已加入選項');
+      hideSuggest();
+      return;
+    }
+    input.value = it.t;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    hideSuggest();
+  }
+  function suggestKey(e) {
+    if (sg.box.hidden) return false;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      sg.at = (sg.at + (e.key === 'ArrowDown' ? 1 : sg.at < 0 ? 0 : -1) + sg.items.length) % sg.items.length;
+      Array.prototype.forEach.call(sg.box.children, function (o, i) {
+        o.classList.toggle('on', i === sg.at);
+        if (i === sg.at && o.scrollIntoViewIfNeeded) o.scrollIntoViewIfNeeded(false);
+      });
+      return true;
+    }
+    if (e.key === 'Enter' && sg.at >= 0) { e.preventDefault(); choose(sg.at); return true; }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hideSuggest(); return true; }
+    return false;
+  }
+  window.addEventListener('scroll', function (e) { if (e.target !== sg.box) hideSuggest(); }, true);
+
+  /* ---------- 建立、匯入、標題欄、樣式 ---------- */
+
+  function create(rows, msg) {
+    var d = loadDefaults(), fresh = !S.info;
+    if (fresh) S.info = newInfo();
+    var st = S.info && S.info.st && S.info.st.size ? copyStyle(S.info.st) : d.st || {};
+    S.table = { title: autoTitle(S.info.model), rows: rows, st: st };
+    if (fresh) S.info.st = copyStyle(st);
+    S.nums.forEach(function (x) { ensure(x.num); });
+    if (!S.table.rows.length) S.table.rows.push(blankRow(1));
+    S.open = 0;
+    commit(msg || 'CMF 表放在工作區左下角，可以搬動、縮放，之後更新會維持');
+  }
+
+  function importExcel() {
+    if (!App.excel || !App.excel.pickCells) { App.setStatus('讀不到 Excel 的元件', true); return; }
+    load().then(function () { return App.excel.pickCells(headerMap); }).then(function (r) {
+      if (!r) return;
+      var rows = rowsFrom(r.cells, r.fills);
+      if (!rows) throw new Error('「' + r.name + '」裡找不到 CMF 表（要有 Name、Color、Material 這類標題）');
+      var msg = '已從 ' + r.name + ' 帶入 ' + rows.length + ' 列，之後跟 Excel 沒有關係';
+      if (!S.table) { create(rows, msg); return; }
+      mergeRows(rows);
+      touch();
+      renderRows();
+      commit(msg);
+    }).catch(function (e) { App.setStatus(e.message || String(e), true); });
+  }
+
+  function fillFonts() {
+    var sel = $('tblFont'), fonts = {}, cur = '';
+    if (document.activeElement === sel) return;
+    (App.fontList || []).forEach(function (f) {
+      (fonts[f[0]] = fonts[f[0]] || []).push(f);
+      if (S.table && f[2] === S.table.st.font) cur = f[0];
+    });
+    sel.innerHTML = '';
+    sel.appendChild(new Option('預設（微軟正黑體）', ''));
+    Object.keys(fonts).sort(function (a, b) { return a.localeCompare(b); }).forEach(function (n) { sel.appendChild(new Option(n, n)); });
+    if (S.table && S.table.st.font && !cur) { sel.appendChild(new Option(S.table.st.font, '?')); cur = '?'; }
+    sel.value = cur;
+  }
+
+  // 家族 → 一般和粗體的 PostScript 名稱
+  function facesOf(family) {
+    var faces = (App.fontList || []).filter(function (f) { return f[0] === family; });
+    var pick = function (re) { return faces.filter(function (f) { return re.test(f[1]); })[0]; };
+    var font = pick(/^(regular|roman|book|normal|w3|w4)$/i) || pick(/^medium$/i) || faces[0];
+    var bold = pick(/^(bold|w6|w7)$/i) || pick(/semi ?bold|demi/i) || pick(/bold|heavy|black/i) || font;
+    return { font: font ? font[2] : '', bold: bold ? bold[2] : '' };
+  }
+
+  function setStyle(k, v) {
+    S.table.st[k] = v;
+    if (S.info) S.info.st[k] = v;
+    touch();
+  }
+
+  $('btnTblNew').addEventListener('click', function () { load().then(function () { if (S.doc && !S.table) create([]); }); });
+  $('btnTblImport').addEventListener('click', importExcel);
+  $('btnTblImport2').addEventListener('click', importExcel);
+  $('btnTblAdd').addEventListener('click', addRow);
+  $('btnTblSelect').addEventListener('click', function () { host('select', 'table').then(function (r) { App.setStatus(r.msg, !r.ok); }); });
+  $('btnTblInfoAdd').addEventListener('click', function () { S.info = newInfo(); commit('已加上標題欄'); });
+  $('btnTblToday').addEventListener('click', function () {
+    S.info.date = $('tblInfo_date').value = today();
+    touch();
+    commitSoon();
+  });
+
+  $('tblTitle').addEventListener('input', function () { S.table.title = $('tblTitle').value; touch(); });
+  INFO.forEach(function (k) {
+    var input = $('tblInfo_' + k);
+    input.addEventListener('input', function () {
+      if (!S.info) return;
+      // 標題是「型號-CMF」時跟著型號改
+      if (k === 'model' && S.table && S.table.title === autoTitle(S.info.model)) {
+        S.table.title = $('tblTitle').value = autoTitle(trim(input.value));
+      }
+      S.info[k] = k === 'model' ? trim(input.value) : input.value;
+      touch();
+    });
+  });
+  [$('tblTitle')].concat(INFO.map(function (k) { return $('tblInfo_' + k); })).forEach(function (input) {
+    input.addEventListener('keydown', function (e) { if ((e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) || e.key === 'Escape') input.blur(); });
+  });
+  $('tblSize').addEventListener('change', function () {
+    var v = parseFloat($('tblSize').value);
+    if (!(v > 0)) { $('tblSize').value = S.table.st.size; return; }
+    setStyle('size', v);
+    commitSoon();
+  });
+  $('tblAccent').addEventListener('change', function () { setStyle('accent', $('tblAccent').value); commitSoon(true); });
+  $('tblFont').addEventListener('change', function () {
+    if ($('tblFont').value === '?') return;
+    var f = facesOf($('tblFont').value);
+    setStyle('font', f.font);
+    setStyle('bold', f.bold);
+    commitSoon();
+  });
+
+  $('tblView').addEventListener('focusout', commitSoon);
+  $('numTable').addEventListener('focusout', commitSoon);    // 標註分頁的編號表也可以填名稱
+  window.addEventListener('blur', commitSoon);
+
+  /* ---------- Excel 連動（舊檔案、綁定文字）收在另一頁 ---------- */
+  function showExcel(on) {
+    $('tblView').hidden = on;
+    $('xlView').hidden = !on;
+    window.scrollTo(0, 0);
+    if (!on) load();
+  }
+  $('btnXlOpen').addEventListener('click', function () { showExcel(true); });
+  $('btnXlBack').addEventListener('click', function () { showExcel(false); });
+
+  /* ---------- 給其他分頁用 ---------- */
+  App.table = {
+    // 標註分頁的編號表：編號 → 零件名稱；沒有 CMF 表時是 null
+    names: function () {
+      return load().then(function () {
+        if (!S.table) return null;
+        var m = {};
+        S.table.rows.forEach(function (r) { m[r.n] = r.name; });
+        return m;
+      });
+    },
+    // 連續填好幾個名稱時，等游標離開欄位才寫進文件
+    setName: function (n, name) {
+      if (!S.table) return;
+      ensure(n).name = trim(name);
+      touch();
+      commitSoon();
+    },
+    showExcel: showExcel,
+    tools: { parseTsv: parseTsv, rowsFrom: rowsFrom, headerMap: headerMap }
+  };
+
+  App.on('fonts', fillFonts);
+  App.on('tab', function (name) { if (name === 'table') load(); });
+  App.on('scaled', load);
+  var auto = App.whenIdle(function () { if (!$('page-table').hidden) load(); });
+  document.documentElement.addEventListener('mouseenter', auto);
+  if (cep) { try { cep.addEventListener('documentAfterActivate', function () { load(); }); } catch (e) {} }
+  load();
+})();
