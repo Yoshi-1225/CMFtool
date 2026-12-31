@@ -288,6 +288,7 @@ summary .count { font-weight: 400; color: var(--muted); }
 .pill:hover { background: rgba(120, 128, 140, .24); color: #1f1f1f; }
 .inv .pill { color: #b9bec6; }
 .inv .pill:hover { color: #fff; }
+#btnPickStyle { right: auto; left: 8px; }   /* 標註的圖：編號在右上，字大的時候會疊到，按鈕放空著的左上角 */
 
 .card .row, .sw { min-height: 36px; margin: 0; gap: 10px; }
 .card .row { grid-template-columns: auto minmax(0, 1fr); }
