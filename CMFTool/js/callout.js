@@ -597,9 +597,8 @@
 
   function renderMeta(st) {
     $("tableInfo").textContent = xl && xl.list.error || "";
-    $("btnLinkExcel").hidden = !!(xl || st.table);
     $("btnGaps").hidden = !st.gaps;
-    $("partsMore").hidden = kind !== "number" || !(st.gaps || !(xl || st.table) || (xl && xl.list.error));
+    $("partsMore").hidden = kind !== "number" || !(st.gaps || (xl && xl.list.error));
   }
 
   function renderParts() {
@@ -986,10 +985,6 @@
     App.table.flush().then(function () { pageHost("renumber", refreshTable); });
   });
   $("btnGaps").addEventListener("click", function () { App.table.compact(); });
-  $("btnLinkExcel").addEventListener("click", function () {
-    App.table.showExcel(false);
-    App.showTab("table");
-  });
   $("btnSync").addEventListener("click", syncAll);
   $("btnRestyle").addEventListener("click", function () { callHost("restyle", readSettings()); });
   $("btnRelayout").addEventListener("click", function () { callHost("relayout"); });

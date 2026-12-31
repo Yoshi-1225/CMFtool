@@ -344,13 +344,14 @@
   // 左上角切換：矩形 = 上面標寬度、右邊標高度；圓 = 標直徑（標法、角度、引線照「細部調整」裡的設定）。
   // 點文字、尺寸線（引線）、端點、延伸線，移到「細部調整」裡那個部位的設定（js/stylebox.js，跟標註的圖一樣）；
   // 在部位上按住左右拖曳改大小：文字 = 字級、線 = 線寬、端點 = 大小、延伸線 = 留空（js/numfield.js 的拖曳把手）。
-  // 圖上的大小 = pt × 2，太小、太大的畫成看得到、放得下的大小；物件自動縮小、置中，整個尺寸放得進框裡。
+  // 圖上的大小 = pt × 2，物件也照標的數字畫成真的大小，所以字、箭頭跟物件的比例和圖面上一樣；
+  // 放不下就整張圖一起縮小（f.zoom）、置中。只縮物件的話，字一大物件就被擠得很小，跟圖面差很多。
   // 標的數字是示範用的大小（寬 42.5、高 30、直徑 24 mm），照面板的單位、比例、小數、符號和前後綴顯示
   var FIG = 240, K = 2, BAND = 30;           // BAND：上面留給左上角的切換按鈕和提示
   var SAMPLE = { w: 42.5, h: 30, d: 24 };
   var FIG_KEY = 'cmftool:dimFig';
   var PART_NAMES = { text: '文字', line: '尺寸線', end: '端點', ext: '延伸線' };
-  var ZOOM_C = [10 + (FIG - 20) / 2, FIG - 10 - (FIG - BAND - 10) / 2];   // 整張圖縮小時（f.zoom）的中心
+  var ZOOM_C = [10 + (FIG - 20) / 2, FIG - 10 - (FIG - BAND - 10) / 2];   // 示範框裡能畫的範圍的中心
   var figMode = 'rect', drawnRad = null;     // drawnRad：圓實際畫的標法（自動 → inside 或 leader）
   var drawn = null;                          // 畫出來的圖（矩形四邊的圓點照它放）
   function partName(p) { return p === 'line' && figMode === 'circle' && drawnRad !== 'inside' ? '引線' : PART_NAMES[p]; }
@@ -379,16 +380,16 @@
 
   // 圖上用的樣式（圖上的單位）
   function figStyle() {
-    var st = readStyle(), lw = clamp(st.lineWidth * K, 0.6, 6), gap = clamp(st.textGap * K, 0, 20);
+    var st = readStyle(), lw = clamp(st.lineWidth * K, 0.6, 16), gap = clamp(st.textGap * K, 0, 60);
     var mode = st.radMode;
     return {
-      st: st, lw: lw, col: st.lineColor, fs: clamp(st.fontSize * K, 8, 40), L: clamp(st.endSize * K, 3, 24), end: st.endStyle,
-      textGap: gap, besideGap: gap + lw / 2, breakGap: clamp(st.breakGap * K, 0, 20),
-      extGap: clamp(st.extGap * K, 0, 20), extOver: clamp(st.extOver * K, 0, 20), extLine: st.extLine,
+      st: st, lw: lw, col: st.lineColor, fs: clamp(st.fontSize * K, 6, 160), L: clamp(st.endSize * K, 3, 80), end: st.endStyle,
+      textGap: gap, besideGap: gap + lw / 2, breakGap: clamp(st.breakGap * K, 0, 60),
+      extGap: clamp(st.extGap * K, 0, 60), extOver: clamp(st.extOver * K, 0, 60), extLine: st.extLine,
       arrowPos: st.arrowPos, aligned: st.textAlign !== 'horizontal', textPos: st.textPos,
-      leader: clamp(st.leader * K, 0, 60), shelf: st.shelf === 'end' || st.shelf === 'none' ? st.shelf : 'over',
+      leader: clamp(st.leader * K, 0, 240), shelf: st.shelf === 'end' || st.shelf === 'none' ? st.shelf : 'over',
       radMode: mode === 'leader' || mode === 'through' || mode === 'inside' ? mode : 'auto',
-      off: clamp(num('dimOffset', 12) * K, 6, 60), angle: num('dimAngle', 45, -1e9),
+      off: clamp(num('dimOffset', 12) * K, 6, 240), angle: num('dimAngle', 45, -1e9),
       font: App.previewFont ? App.previewFont(st.fontName) : { family: 'sans-serif', weight: 400, italic: false }
     };
   }
@@ -506,59 +507,37 @@
     return b;
   }
 
-  // 物件先畫大一點，量外框：放不下就縮小物件（shrink 算新的 size），最後移到框的中間（上面留 BAND）。
-  // 物件縮到最小還是放不下（字、箭頭、距離很大）：整張圖等比縮小（f.zoom，dimFigure 畫的時候套用）
-  // 拖曳尺寸線、引線時（held）：物件留在原位，線才會跟著滑鼠走；快超出框了才推開、縮小，放開後重新排
+  // 量外框，放不下就整張圖等比縮小，移到框的中間（上面留 BAND）。f.zoom：k 倍率、c 圖上的哪一點放在中間（dimFigure 畫的時候套用）
+  // 拖曳尺寸線、引線時（held）：倍率和位置不動，線才會跟著滑鼠走；快超出框了才推開、縮小，放開後重新排
   var layout = null, held = false;
-  function fitFigure(make, size, min, shrink, s) {
-    var hold = held && layout;
-    if (hold) size = layout.size;
-    var aw = FIG - 20, ah = FIG - BAND - 10, f, b, i;
-    for (i = 0; ; i++) {
-      f = make(size, 0, 0);
-      b = bounds(f, s);
-      var ox = b[2] - b[0] - aw, oy = b[3] - b[1] - ah;
-      if ((ox <= 0.5 && oy <= 0.5) || size <= min || i === 5) break;
-      size = Math.max(min, shrink(size, Math.max(0, ox), Math.max(0, oy)));
-    }
-    var bw = b[2] - b[0], bh = b[3] - b[1];
-    if (bw > aw + 0.5 || bh > ah + 0.5) {
-      if (!hold) layout = null;
-      f.zoom = { k: Math.min(aw / bw, ah / bh), c: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] };
-      return f;
-    }
-    if (hold) return make(size, clamp(hold.x, 10 - b[0], 10 + aw - b[2]), clamp(hold.y, 10 - b[1], 10 + ah - b[3]));
-    layout = { size: size, x: 10 + (aw - bw) / 2 - b[0], y: 10 + (ah - bh) / 2 - b[1] };
-    return make(size, layout.x, layout.y);
+  function fitFigure(f, s) {
+    var aw = FIG - 20, ah = FIG - BAND - 10, b = bounds(f, s), hold = held && layout;
+    var k = Math.min(hold ? hold.k : 1, aw / (b[2] - b[0]), ah / (b[3] - b[1])), c = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+    if (hold) c = [clamp(hold.c[0], b[2] - aw / 2 / k, b[0] + aw / 2 / k), clamp(hold.c[1], b[3] - ah / 2 / k, b[1] + ah / 2 / k)];
+    f.zoom = layout = { k: k, c: c };
+    return f;
   }
 
-  // 矩形：size = 寬，高 = 寬 × 0.72。寬高畫在四邊的圓點選的那幾邊；都沒選時畫上、右，淡淡的（f.faint，還是點得到）
+  // 矩形：寬高畫在四邊的圓點選的那幾邊；都沒選時畫上、右，淡淡的（f.faint，還是點得到）
   function rectFigure(s) {
     var on = { top: $('dimPosTop').checked, bottom: $('dimPosBottom').checked, left: $('dimPosLeft').checked, right: $('dimPosRight').checked };
     var faint = !on.top && !on.bottom && !on.left && !on.right;
     if (faint) on = { top: true, right: true };
-    var fig = fitFigure(function (W, dx, dy) {
-      var f = newFig(), H = W * 0.72, x1 = dx + W, y1 = dy + H, w = sampleLabel(SAMPLE.w), h = sampleLabel(SAMPLE.h);
-      f.shape = { x: dx, y: dy, w: W, h: H };
-      if (on.top) linDim(f, { p1: [dx, y1], p2: [x1, y1], a: [1, 0], n: [0, 1] }, s, w);
-      if (on.bottom) linDim(f, { p1: [dx, dy], p2: [x1, dy], a: [1, 0], n: [0, -1] }, s, w);
-      if (on.left) linDim(f, { p1: [dx, dy], p2: [dx, y1], a: [0, 1], n: [-1, 0] }, s, h);
-      if (on.right) linDim(f, { p1: [x1, dy], p2: [x1, y1], a: [0, 1], n: [1, 0] }, s, h);
-      return f;
-    }, 220, 50, function (W, ox, oy) { return W - Math.max(ox, oy / 0.72) - 0.5; }, s);
-    fig.faint = faint;
-    return fig;
+    var f = newFig(), x1 = SAMPLE.w * UNIT_PT.mm * K, y1 = SAMPLE.h * UNIT_PT.mm * K, w = sampleLabel(SAMPLE.w), h = sampleLabel(SAMPLE.h);
+    f.shape = { x: 0, y: 0, w: x1, h: y1 };
+    if (on.top) linDim(f, { p1: [0, y1], p2: [x1, y1], a: [1, 0], n: [0, 1] }, s, w);
+    if (on.bottom) linDim(f, { p1: [0, 0], p2: [x1, 0], a: [1, 0], n: [0, -1] }, s, w);
+    if (on.left) linDim(f, { p1: [0, 0], p2: [0, y1], a: [0, 1], n: [-1, 0] }, s, h);
+    if (on.right) linDim(f, { p1: [x1, 0], p2: [x1, y1], a: [0, 1], n: [1, 0] }, s, h);
+    f.faint = faint;
+    return fitFigure(f, s);
   }
 
-  // 圓：size = 半徑
   function circleFigure(s) {
-    var u = dirOf(s.angle);
-    return fitFigure(function (r, dx, dy) {
-      var f = newFig(), c = [dx, dy];
-      f.shape = { c: c, r: r };
-      f.mode = diaDim(f, c, r, u, s, sampleLabel(SAMPLE.d, diaSym()));
-      return f;
-    }, 100, 18, function (r, ox, oy) { return r - Math.max(ox, oy) * 0.55 - 0.5; }, s);
+    var f = newFig(), c = [0, 0], r = SAMPLE.d / 2 * UNIT_PT.mm * K;
+    f.shape = { c: c, r: r };
+    f.mode = diaDim(f, c, r, dirOf(s.angle), s, sampleLabel(SAMPLE.d, diaSym()));
+    return fitFigure(f, s);
   }
 
   function esc2(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
@@ -628,7 +607,7 @@
       }).join('') +
       f.line.map(function (pts) {
         var d = pts.dir, c = !d ? '' : Math.abs(d[0]) < 0.01 ? ' scrub-y' : Math.abs(d[1]) < 0.01 ? ' scrub-x' : ' scrub-xy';
-        return '<polyline class="hit' + c + '"' + (d ? ' data-scrub-dir="' + X(d[0]) + ',' + X(-d[1]) + '" data-scrub-px="' + X(K * (f.zoom ? f.zoom.k : 1)) + '"' : '') +
+        return '<polyline class="hit' + c + '"' + (d ? ' data-scrub-dir="' + X(d[0]) + ',' + X(-d[1]) + '" data-scrub-px="' + X(K * f.zoom.k) + '"' : '') +
           ' points="' + poly(pts) + '" stroke-width="14"/>';
       }).join('')));
 
@@ -669,7 +648,6 @@
         '<rect class="hit" ' + box(4) + '/>';
     }).join('')));
     if (f.faint) out = [out[0], '<g opacity=".35">' + out.slice(1).join('') + '</g>'];
-    if (!f.zoom) return out.join('');
     var z = f.zoom;
     return '<g transform="translate(' + X(ZOOM_C[0]) + ' ' + X(ZOOM_C[1]) + ') scale(' + z.k.toFixed(4) + ') translate(' + X(-z.c[0]) + ' ' + X(-(FIG - z.c[1])) + ')">' +
       out.join('') + '</g>';
@@ -682,8 +660,9 @@
     if (pad.hidden) return;
     var mx = sh.x + sh.w / 2, my = sh.y + sh.h / 2;
     [['dimPosTop', mx, sh.y + sh.h], ['dimPosBottom', mx, sh.y], ['dimPosLeft', sh.x, my], ['dimPosRight', sh.x + sh.w, my]].forEach(function (d) {
-      var x = d[1], y = FIG - d[2];   // 圖的座標（y 往上）→ 示範框的座標，有縮放時一樣縮放
-      if (z) { x = ZOOM_C[0] + z.k * (x - z.c[0]); y = ZOOM_C[1] + z.k * (y - (FIG - z.c[1])); }
+      var x = d[1], y = FIG - d[2];   // 圖的座標（y 往上）→ 示範框的座標
+      x = ZOOM_C[0] + z.k * (x - z.c[0]);
+      y = ZOOM_C[1] + z.k * (y - (FIG - z.c[1]));
       var dot = pad.querySelector('label[for="' + d[0] + '"]');
       dot.style.left = (x / FIG * 100) + '%';
       dot.style.top = (y / FIG * 100) + '%';
