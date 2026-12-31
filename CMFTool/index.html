@@ -486,10 +486,10 @@
 <section class="page" id="page-table" role="tabpanel" hidden>
 <div id="tblView">
   <div id="tblEmpty">
-    <button class="add" id="btnTblNew" disabled>建立 CMF 表</button>
+    <button class="add" id="btnTblNew" disabled title="先填好預設的零件和標題欄，再改成這個案子的">建立 CMF 表</button>
     <button class="btn block mt" id="btnTblBlank" disabled title="不填預設內容，每個標註編號一列空白的">建立空白表格</button>
     <button class="btn block mt" id="btnTblImport" disabled title="從 Excel 檔帶入一次：讀 .xlsx 裡的 CMF 表，之後就在這裡改，跟 Excel 沒有關係">從 Excel 檔帶入…</button>
-    <p class="hint" id="tblEmptyHint"></p>
+    <p class="hint" id="tblEmptyHint" hidden>請先開啟 Illustrator 文件</p>
   </div>
 
   <div id="tblBody" hidden>
@@ -532,7 +532,7 @@
   </div>
   <!-- 印刷標題欄：印刷搞件用，目前的工作區一份；沒有 CMF 表的文件也可以單獨用 -->
   <details open data-key="tart" id="tblArt" hidden>
-    <summary>印刷標題欄 <span class="count" id="tblArtWhere"></span></summary>
+    <summary>印刷標題欄</summary>
     <button class="btn block" id="btnTblArtAdd" title="在目前的工作區右下角加一個標題欄：標題、公司、型號、設計師、日期、比例、版次">加到目前的工作區</button>
     <div id="tblArtFields">
       <div class="row"><label for="tblArt_title">標題</label><input type="text" id="tblArt_title" spellcheck="false" autocomplete="off"></div>
@@ -546,10 +546,8 @@
         <div class="pair"><input type="text" id="tblArt_date" spellcheck="false" autocomplete="off"><button class="btn slim" id="btnTblArtToday">今天</button></div></div>
       <div class="row"><label for="tblArt_scale">比例／版次</label>
         <div class="pair"><input type="text" id="tblArt_scale" title="Scale" spellcheck="false" autocomplete="off"><input type="text" id="tblArt_rev" title="REV" aria-label="版次" spellcheck="false" autocomplete="off"><button class="btn slim" id="btnTblArtRev" title="版次加一（1.0 → 1.1、A → B），日期換成今天，工作區名稱改成「名稱_版次_日期」">進版</button></div></div>
-      <p class="hint" id="tblArtNote">公司、部門、型號、設計師跟標題欄一樣，改那邊就會一起換。</p>
     </div>
   </details>
-  <button class="link more-link" id="btnXlOpen" hidden title="Excel 連動：綁定單一文字、匯入並同步 Excel 表格。舊的檔案有用到時才需要">Excel 連動（舊檔案、綁定文字）›</button>
 </div>
 
 <div id="xlView" hidden>

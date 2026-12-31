@@ -370,7 +370,6 @@
       S.art = r.art || null;                       // 印刷標題欄
       S.base = r.base || null;                     // 這一頁沒有標題欄時，印刷標題欄跟著哪一頁的
       S.baseAb = r.baseAb;
-      S.baseName = r.baseName || '';
       S.rebase = false;                            // base 也改了，要一起寫
       S.pages = r.pages || 1;
       S.artAb = r.artAb;
@@ -471,10 +470,8 @@
     $('tblEmpty').hidden = !!S.table;
     $('tblBody').hidden = !S.table;
     renderTemplate();
-    var tpl = loadTemplate();
     $('btnTblNew').disabled = $('btnTblBlank').disabled = $('btnTblImport').disabled = !S.doc;
-    $('tblEmptyHint').textContent = !S.doc ? '請先開啟 Illustrator 文件'
-      : (S.pages > 1 ? '工作區「' + S.artName + '」還沒有表格。' : '') + '會先填好預設的 ' + tpl.rows.length + ' 列和標題欄，再改成這個案子的。資料存在 .ai 裡，不需要 Excel';
+    $('tblEmptyHint').hidden = !!S.doc;
     renderArt();
     if (!S.table) return;
     setValue($('tblTitle'), S.table.title);
@@ -494,9 +491,6 @@
     $('btnTblArtAdd').hidden = !!S.art;
     $('btnTblArtAdd').textContent = '加到工作區「' + S.artName + '」';
     $('tblArtOwn').hidden = !!(S.info || S.base);
-    $('tblArtNote').hidden = !(S.info || S.base);
-    $('tblArtNote').textContent = '公司、部門、型號、設計師跟' + (S.info ? '' : '工作區「' + S.baseName + '」的') + '標題欄一樣，改那邊就會一起換。';
-    $('tblArtWhere').textContent = S.art ? '工作區「' + S.artName + '」' : '';
     if (S.art) ART.forEach(function (k) { setValue($('tblArt_' + k), S.art[k]); });
   }
 
@@ -1053,7 +1047,8 @@
     window.scrollTo(0, 0);
     if (!on) load();
   }
-  $('btnXlOpen').addEventListener('click', function () { showExcel(true); });
+  // 平常用不到，入口不顯示：按住 Shift 點「表格」分頁的圖示
+  document.querySelector('.tab[data-tab=table]').addEventListener('click', function (e) { if (e.shiftKey) showExcel(true); });
   $('btnXlBack').addEventListener('click', function () { showExcel(false); });
 
   /* ---------- 給其他分頁用 ---------- */

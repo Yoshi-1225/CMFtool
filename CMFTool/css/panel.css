@@ -452,9 +452,8 @@ summary .count { font-weight: 400; color: var(--muted); }
 .title-field { height: 28px !important; margin: 0 0 8px; font-size: 14px !important; font-weight: 600 !important; }
 .btn.slim { height: 24px; border-radius: var(--r-field); }
 .pair > .grow { flex: 2.2; }
-.more-link { display: block; margin: 10px 0 6px; }
 .back-link { display: block; margin: 0 0 8px; color: var(--fg); }
-#tblEmpty { padding-top: 2px; }
+#tblEmpty { padding: 2px 0 10px; }
 
 .trows { border: 1px solid var(--line-soft); border-radius: 10px; }
 .trow { position: relative; border-bottom: 1px solid var(--line-soft); }
@@ -634,6 +633,7 @@ summary .count { font-weight: 400; color: var(--muted); }
 .hint + details { margin-top: 12px; }
 .btn.block { width: 100%; height: 28px; margin: 2px 0 2px; }
 .btn.block.mt { margin: 8px 0 10px; }
+#tblEmpty .btn.block { margin: 8px 0 0; }
 
 /* ---------- 尺寸分頁 ---------- */
 input.invalid { border-color: var(--error); }
