@@ -469,7 +469,6 @@
     hideSuggest();
     $('tblEmpty').hidden = !!S.table;
     $('tblBody').hidden = !S.table;
-    renderTemplate();
     $('btnTblNew').disabled = $('btnTblBlank').disabled = $('btnTblImport').disabled = !S.doc;
     $('tblEmptyHint').hidden = !!S.doc;
     renderArt();
@@ -486,18 +485,12 @@
   }
 
   function renderArt() {
-    $('tblArt').hidden = !S.doc;
+    $('tblArt').hidden = !S.doc || (!!S.table && !S.art);      // 有 CMF 表的那一頁已經有標題欄，不用再加
     $('tblArtFields').hidden = !S.art;
     $('btnTblArtAdd').hidden = !!S.art;
     $('btnTblArtAdd').textContent = '加到工作區「' + S.artName + '」';
     $('tblArtOwn').hidden = !!(S.info || S.base);
     if (S.art) ART.forEach(function (k) { setValue($('tblArt_' + k), S.art[k]); });
-  }
-
-  function renderTemplate() {
-    var own = ownTemplate(), t = own || loadTemplate();
-    $('tblTplHint').textContent = '建立新表格時先填好' + (own ? '你設定的 ' : '內建的 ') + t.rows.length + ' 列（' + t.rows[0].name + (t.rows.length > 1 ? '⋯' : '') + '）' + (own ? '和標題欄' : '');
-    $('btnTblTplClear').hidden = !own;
   }
 
   function setValue(input, v) { if (document.activeElement !== input) input.value = v == null ? '' : v; }
@@ -952,15 +945,14 @@
 
   $('btnTblNew').addEventListener('click', function () { load().then(function () { if (S.doc && !S.table) create(loadTemplate().rows.map(copyRow)); }); });
   $('btnTblBlank').addEventListener('click', function () { load().then(function () { if (S.doc && !S.table) create([]); }); });
-  $('btnTblTpl').addEventListener('click', function () {
+  $('btnTblTpl').addEventListener('click', function (e) {
+    if (e.shiftKey) {
+      try { localStorage.removeItem(TEMPLATE); } catch (e2) {}
+      App.setStatus('新表格改回內建的預設內容');
+      return;
+    }
     var ok = saveTemplate();
-    renderTemplate();
     App.setStatus(ok ? '已設為預設，之後建立新表格會先填好這 ' + S.table.rows.length + ' 列' : '存不進這台電腦的設定', !ok);
-  });
-  $('btnTblTplClear').addEventListener('click', function () {
-    try { localStorage.removeItem(TEMPLATE); } catch (e) {}
-    renderTemplate();
-    App.setStatus('新表格改回內建的預設內容');
   });
   $('btnTblImport').addEventListener('click', importExcel);
   $('btnTblImport2').addEventListener('click', importExcel);

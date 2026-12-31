@@ -12,7 +12,7 @@
   --accent-fg: #ffffff;
   --paper: #ffffff;        /* 標註的圖：像白紙，顏色看起來跟工作區上一樣 */
   --pop: #3c3c3c;          /* 浮出來的設定 */
-  --raise: #4a4a4a;        /* 選到的分段（分頁、類型）：比背景亮、浮起來 */
+  --raise: #4a4a4a;        /* 選到的分段（分頁）：比背景亮、浮起來 */
   --surface: rgba(255, 255, 255, .05);      /* 按鈕的底 */
   --surface-hi: rgba(255, 255, 255, .09);
   --ring: rgba(38, 128, 235, .35);          /* 焦點外圈 */
@@ -641,17 +641,17 @@ input.invalid { border-color: var(--error); }
 .tgl-in { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
 .dim-bar { display: flex; align-items: center; gap: 8px; margin: 2px 0 0; }
-/* 類型：一條分段，選到的浮起來（可以多選） */
+/* 類型：選到的圖示變藍色，沒有底（可以多選） */
 .types { display: flex; gap: 2px; padding: 2px; background: var(--field); border-radius: 10px; }
 .ticon {
   display: grid; place-items: center;
   width: 32px; height: 30px; border-radius: var(--r-ctl);
   color: var(--muted); opacity: .6; cursor: pointer;
-  transition: background-color .15s, opacity .15s;
+  transition: color .15s, opacity .15s;
 }
 .ticon svg { width: 21px; height: 21px; }
 .ticon:hover { opacity: 1; }
-.tgl-in:checked + .ticon { color: var(--fg); opacity: 1; background: var(--raise); box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
+.tgl-in:checked + .ticon { color: var(--accent); opacity: 1; }
 .dim-bar .sp { flex: 1; }
 .go {
   flex: none; display: flex; align-items: center; justify-content: center; width: 58px; height: 34px; padding: 0;
