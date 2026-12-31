@@ -2,7 +2,7 @@
  *
  * 用 CEP 的 resizeContent，只有浮動的面板改得了；停靠的面板 Illustrator 不理，就維持原樣（表格用窄的排法）。
  * 放大後自己又拉過寬度：下次放大到那個寬度。進表格分頁之前本來就夠寬：不用放大，離開一樣縮回窄的寬度。
- * 點面板外面（回去做圖）時先縮起來，再點零件清單就展開。
+ * 點面板外面（回去做圖）時先縮起來，在零件清單上點兩下再展開。
  * 放大前的大小存起來，重新載入外掛、重開 Illustrator 之後離開表格分頁一樣縮得回去。 */
 (function () {
   'use strict';
@@ -126,9 +126,9 @@
     if (told && s && s.textContent === DOCKED && window.innerWidth >= WIDE) App.setStatus('就緒');
   });
 
-  /* ---------- 點外面縮起來，點零件清單展開 ---------- */
+  /* ---------- 點外面縮起來，零件清單點兩下展開 ---------- */
   // 面板失去焦點、滑鼠也在外面 = 點了外面。用滴管吸色時本來就要點外面，不算
-  var inside = false, swallow = false;
+  var inside = false;
   function fold() {
     if (tab !== 'table' || folded || stuck || busy || document.hasFocus() || App.picking || App.dragging || window.innerWidth < WIDE) return;
     folded = true;
@@ -145,18 +145,32 @@
   // 焦點早就不在面板（例如剛吸完色），滑鼠經過又離開、沒有點：一樣縮起來
   document.documentElement.addEventListener('mouseleave', function () { inside = false; setTimeout(function () { if (!inside) fold(); }, 300); });
 
-  // 縮著的時候點零件清單只展開：展開後格子的位置不一樣，照原本的點下去會點錯。其他按鈕、欄位照常用，不展開
-  ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(function (type) {
-    window.addEventListener(type, function (e) {
-      if (/down$/.test(type)) {
-        var rows = document.getElementById('tblRows');
-        swallow = folded && !!rows && rows.contains(e.target);
-      }
-      // pointer 事件不能 preventDefault：後面的 mousedown、mouseup 會跟著不見
-      if (swallow) { if (!/^pointer/.test(type)) e.preventDefault(); e.stopPropagation(); }
-      if (type === 'mouseup' && swallow) setTimeout(function () { swallow = false; unfold(); }, 0);
-    }, true);
-  });
+  // 縮著的時候，零件的那一列點兩下 = 展開面板；點一下照舊，打開那一列來改。
+  // 點一下的先等一下看有沒有第二下，不然列會先打開又關掉。點 ＞ 一定是要打開那一列，不用等。
+  // 不用 dblclick：面板取得焦點時清單會重畫，兩下點到的不是同一個元素就不會送
+  // 第二下慢一點（半秒內，跟 Windows 一樣）也算，那時列已經先打開了
+  var WAIT = 280, TWICE = 500, first = null, down = null, replay = false;
+  window.addEventListener('mousedown', function (e) { down = { x: e.clientX, y: e.clientY }; }, true);
+  window.addEventListener('click', function (e) {
+    var head = !replay && folded && e.target.closest && !e.target.closest('.chev') && e.target.closest('#tblRows .trow-top');
+    if (!head || App.dragging || !down || Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y) > 6) return;   // 拖曳放開的不算
+    e.preventDefault();
+    e.stopPropagation();
+    if (first && Date.now() - first.at < TWICE && Math.abs(e.clientX - first.x) + Math.abs(e.clientY - first.y) <= 12) {
+      clearTimeout(first.timer);
+      first = null;
+      unfold();
+      return;
+    }
+    if (first) clearTimeout(first.timer);
+    var n = head.parentNode.getAttribute('data-n');
+    first = { x: e.clientX, y: e.clientY, at: Date.now(), timer: setTimeout(function () {
+      var top = document.querySelector('#tblRows .trow[data-n="' + n + '"] .trow-top');
+      if (!top) return;
+      replay = true;
+      try { top.click(); } finally { replay = false; }
+    }, WAIT) };
+  }, true);
 
   // 剛載入：等面板的大小定下來。停在表格分頁時，寬的 = 之前放大的（沒有記錄就縮回預設寬度），窄的 = 重新放大
   setTimeout(function () {
