@@ -40,6 +40,21 @@
     '金': '#d4af37', '金色': '#d4af37', '紅色': '#c8202f', '藍色': '#1f4fa3', '綠色': '#2e7d4f'
   };
 
+  // 內建的預設零件：沒有自己設過預設內容時用。名稱、數量、顏色、色塊、材質、加工、質感、備註
+  var STARTER = [
+    ['Temple-Outer', '2', 'Black', '#080404', 'Plastic', 'Painting', 'Matte', 'Ref color chip'],
+    ['Light Guide', '1', 'Translucent White', '', 'PC', 'Original', 'Matte', ''],
+    ['Front-Outer', '1', 'Black', '#080404', 'Plastic', 'Painting', 'Matte', 'Ref color chip'],
+    ['Temple-Inner', '2', 'Black', '#080404', 'Plastic', 'Painting', 'Matte', 'Ref color chip'],
+    ['Slide Key', '1', 'Black', '#080404', 'Plastic', 'Painting', 'Matte', 'Ref color chip'],
+    ['Function Key', '1', 'Black', '#080404', 'Plastic', 'Painting', 'Matte', 'Ref color chip'],
+    ['Front-Inner', '1', 'Black', '#080404', 'Plastic', 'Painting', 'Matte', 'Ref color chip'],
+    ['Nosepad', '2', 'Black', '#262626', 'Rubber', 'Original', 'Matte', ''],
+    ['Hinge', '2', 'Natural Silver', '#bfbfbf', 'Metal', 'Anodized', 'Polished', 'Sample ready'],
+    ['Temple Deco', '4', 'Black', '#080404', 'Metal', 'Anodized', 'Matte', '盡可能與外殼黑一致 (best effort)'],
+    ['Hinge Screw', '4', 'Black', '#262626', 'Metal', 'PVD', 'Matte', '']
+  ];
+
   var S = {
     doc: null, name: '', nums: [], table: null, info: null,
     dirty: false, saving: false, again: false,
@@ -236,8 +251,14 @@
   }
 
   // 新表格的預設內容：{ rows: [...], info: { company, dept, model, designer, rev } }，存在這台電腦；沒設過 = null
-  function loadTemplate() {
+  function ownTemplate() {
     try { var t = JSON.parse(localStorage.getItem(TEMPLATE)); return t && t.rows && t.rows.length ? t : null; } catch (e) { return null; }
+  }
+  // 自己設的，沒有就用內建的（公司、設計師這些不內建，用上次填的）
+  function loadTemplate() {
+    return ownTemplate() || { info: {}, rows: STARTER.map(function (a, i) {
+      return { n: i + 1, name: a[0], qty: a[1], color: a[2], hex: a[3], mat: a[4], fin: a[5], tex: a[6], note: a[7] };
+    }) };
   }
   function copyRow(r) { var c = blankRow(r.n); KEYS.concat('hex').forEach(function (k) { c[k] = r[k] || ''; }); return c; }
   function saveTemplate() {
@@ -248,7 +269,7 @@
 
   // 型號照檔名，檔名看不出來（還沒存檔）才用預設的；日期一律是今天
   function newInfo() {
-    var d = loadDefaults(), t = (loadTemplate() || {}).info || {};
+    var d = loadDefaults(), t = loadTemplate().info || {};
     return { company: t.company || d.company || '', dept: t.dept || d.dept || '', model: modelFromName(S.name) || t.model || '',
              designer: t.designer || d.designer || '', date: today(), rev: t.rev || '1.0', st: S.table ? copyStyle(S.table.st) : (d.st || {}) };
   }
@@ -352,10 +373,8 @@
     renderTemplate();
     var tpl = loadTemplate();
     $('btnTblNew').disabled = $('btnTblBlank').disabled = $('btnTblImport').disabled = !S.doc;
-    $('btnTblBlank').hidden = !tpl;
     $('tblEmptyHint').textContent = !S.doc ? '請先開啟 Illustrator 文件'
-      : tpl ? '會先填好預設的 ' + tpl.rows.length + ' 列和標題欄，再改成這個案子的'
-      : S.nums.length ? '會先幫 ' + S.nums.length + ' 個標註編號各列一列' : '直接在這裡填，資料存在 .ai 裡，不需要 Excel';
+      : '會先填好預設的 ' + tpl.rows.length + ' 列和標題欄，再改成這個案子的。資料存在 .ai 裡，不需要 Excel';
     if (!S.table) return;
     setValue($('tblTitle'), S.table.title);
     renderRows();
@@ -369,10 +388,9 @@
   }
 
   function renderTemplate() {
-    var t = loadTemplate();
-    $('tblTplHint').textContent = t ? '建立新表格時先填好 ' + t.rows.length + ' 列（' + t.rows[0].name + (t.rows.length > 1 ? '⋯' : '') + '）和標題欄'
-      : '把目前的零件和標題欄存起來，之後建立新表格就先填好';
-    $('btnTblTplClear').hidden = !t;
+    var own = ownTemplate(), t = own || loadTemplate();
+    $('tblTplHint').textContent = '建立新表格時先填好' + (own ? '你設定的 ' : '內建的 ') + t.rows.length + ' 列（' + t.rows[0].name + (t.rows.length > 1 ? '⋯' : '') + '）' + (own ? '和標題欄' : '');
+    $('btnTblTplClear').hidden = !own;
   }
 
   function setValue(input, v) { if (document.activeElement !== input) input.value = v == null ? '' : v; }
@@ -862,7 +880,7 @@
     touch();
   }
 
-  $('btnTblNew').addEventListener('click', function () { load().then(function () { if (S.doc && !S.table) create((loadTemplate() || { rows: [] }).rows.map(copyRow)); }); });
+  $('btnTblNew').addEventListener('click', function () { load().then(function () { if (S.doc && !S.table) create(loadTemplate().rows.map(copyRow)); }); });
   $('btnTblBlank').addEventListener('click', function () { load().then(function () { if (S.doc && !S.table) create([]); }); });
   $('btnTblTpl').addEventListener('click', function () {
     var ok = saveTemplate();
@@ -872,7 +890,7 @@
   $('btnTblTplClear').addEventListener('click', function () {
     try { localStorage.removeItem(TEMPLATE); } catch (e) {}
     renderTemplate();
-    App.setStatus('已清除預設內容，新表格會是空白的');
+    App.setStatus('新表格改回內建的預設內容');
   });
   $('btnTblImport').addEventListener('click', importExcel);
   $('btnTblImport2').addEventListener('click', importExcel);

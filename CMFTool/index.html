@@ -474,7 +474,7 @@
 <div id="tblView">
   <div id="tblEmpty">
     <button class="add" id="btnTblNew" disabled>建立 CMF 表</button>
-    <button class="btn block mt" id="btnTblBlank" disabled hidden title="不填預設內容，每個標註編號一列空白的">建立空白表格</button>
+    <button class="btn block mt" id="btnTblBlank" disabled title="不填預設內容，每個標註編號一列空白的">建立空白表格</button>
     <button class="btn block mt" id="btnTblImport" disabled title="從 Excel 檔帶入一次：讀 .xlsx 裡的 CMF 表，之後就在這裡改，跟 Excel 沒有關係">從 Excel 檔帶入…</button>
     <p class="hint" id="tblEmptyHint"></p>
   </div>
@@ -515,7 +515,7 @@
       <summary>新表格的預設內容</summary>
       <p class="hint" id="tblTplHint"></p>
       <button class="btn block" id="btnTblTpl" title="零件清單、公司、部門、型號、設計師、版次。只存在這台電腦">把目前的內容設為預設</button>
-      <button class="link" id="btnTblTplClear" hidden>清除預設內容</button>
+      <button class="link" id="btnTblTplClear" hidden>改回內建的預設內容</button>
     </details>
   </div>
   <button class="link more-link" id="btnXlOpen" title="Excel 連動：綁定單一文字、匯入並同步 Excel 表格。舊的檔案有用到時才需要">Excel 連動（舊檔案、綁定文字）›</button>
@@ -681,6 +681,7 @@
 <script src="js/excel.js"></script>
 <script src="js/callout.js"></script>
 <script src="js/cmftable.js"></script>
+<script src="js/panelsize.js"></script>
 <script src="js/dimension.js"></script>
 <script src="js/scale.js"></script>
 </body>
