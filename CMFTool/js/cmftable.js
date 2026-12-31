@@ -547,10 +547,9 @@
     num.title = on ? '圖上已經標了' : '圖上還沒標：到標註分頁點這個零件就可以標';
     top.appendChild(num);
 
-    var chip = el('span', 'tsw'), name = el('span', 'tname'), sum = el('span', 'tsum');
+    var chip = el('span', 'tsw'), name = el('span', 'tname');
     top.appendChild(chip);
     top.appendChild(name);
-    top.appendChild(sum);
     var toggle = el('button', 'chev');
     toggle.type = 'button';
     toggle.setAttribute('aria-label', '展開編號 ' + r.n);
@@ -564,7 +563,6 @@
       chip.classList.toggle('none', !d.hex);
       name.textContent = d.name || '未填名稱';
       name.classList.toggle('is-empty', !d.name);
-      sum.textContent = [d.color, d.mat, d.fin, d.tex].filter(Boolean).join(' · ');
       row.classList.toggle('is-ghost', !rowAt(r.n));
     }
 
