@@ -411,7 +411,7 @@
     if (s.textPos === 'middle' && (inside || !arrowLike)) {
       split = splitPts(pts[0], pts[1], a, mid, textAlong(tx, a, s.aligned) + s.breakGap, Math.max(L, 2 * K));
     }
-    f.line.push.apply(f.line, split || [pts]);
+    (split || [pts]).forEach(function (l) { l.dir = n; f.line.push(l); });      // dir：往哪邊拖是離物件遠
     if (kind === 'tick') f.end.push({ tip: Q1, u: a }, { tip: Q2, u: a });
     else {
       var sg = arrowLike && !inside ? 1 : -1;
@@ -450,6 +450,7 @@
         if (s.shelf === 'end') { S = [Kp[0] + sx * Math.max(L * 1.5, s.fs * 0.6), Kp[1]]; pts.push(S); }
         tc = [S[0] + sx * (gap + tx.hw), S[1]];
       }
+      pts.dir = u;
       f.line.push(pts);
     }
     f.text.push({ tx: tx, c: tc, ang: ang });
@@ -475,7 +476,11 @@
 
   // 物件先畫大一點，量外框：放不下就縮小物件（shrink 算新的 size），最後移到框的中間（上面留 BAND）。
   // 物件縮到最小還是放不下（字、箭頭、距離很大）：整張圖等比縮小（f.zoom，dimFigure 畫的時候套用）
+  // 拖曳尺寸線、引線時（held）：物件留在原位，線才會跟著滑鼠走；快超出框了才推開、縮小，放開後重新排
+  var layout = null, held = false;
   function fitFigure(make, size, min, shrink, s) {
+    var hold = held && layout;
+    if (hold) size = layout.size;
     var aw = FIG - 20, ah = FIG - BAND - 10, f, b, i;
     for (i = 0; ; i++) {
       f = make(size, 0, 0);
@@ -486,10 +491,13 @@
     }
     var bw = b[2] - b[0], bh = b[3] - b[1];
     if (bw > aw + 0.5 || bh > ah + 0.5) {
+      if (!hold) layout = null;
       f.zoom = { k: Math.min(aw / bw, ah / bh), c: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] };
       return f;
     }
-    return make(size, 10 + (aw - bw) / 2 - b[0], 10 + (ah - bh) / 2 - b[1]);
+    if (hold) return make(size, clamp(hold.x, 10 - b[0], 10 + aw - b[2]), clamp(hold.y, 10 - b[1], 10 + ah - b[3]));
+    layout = { size: size, x: 10 + (aw - bw) / 2 - b[0], y: 10 + (ah - bh) / 2 - b[1] };
+    return make(size, layout.x, layout.y);
   }
 
   // 矩形：size = 寬，高 = 寬 × 0.72。寬高畫在四邊的圓點選的那幾邊；都沒選時畫上、右，淡淡的（f.faint，還是點得到）
@@ -546,13 +554,16 @@
 
   // 選到的線：沿著線的一條寬的淡色線（.hl.glow；寬度寫在 style 才蓋得過 css 的 .hl 線寬）
   function dimFigure() {
+    var drag = App.scrubbing();
+    held = drag === 'dimOffset' || drag === 'dimLeader';
     var s = figStyle(), f = figMode === 'circle' ? circleFigure(s) : rectFigure(s), out = [], sh = f.shape;
     drawn = f;
     drawnRad = f.mode || null;
-    // 拖曳改哪個欄位：[欄位 id, 顯示的名稱, 單位]；端點「無」、不畫延伸線時不能拖
+    // 拖曳改哪個欄位：[欄位 id, 顯示的名稱, 單位]；尺寸線拖的是位置：離物件多遠（圓：引線多長）；
+    // 端點「無」、不畫延伸線、線畫在圓裡時不能拖
     var size = {
       text: ['dimMainSize', '文字大小', 'pt'],
-      line: ['dimLineWidth', '線寬', 'pt'],
+      line: figMode !== 'circle' ? ['dimOffset', '距離', 'pt'] : drawnRad === 'inside' ? null : ['dimLeader', '引線', 'pt'],   // 粗細在「細節」改
       end: s.end === 'none' ? null : ['dimEndSize', '端點大小', 'pt'],
       ext: s.extLine === 'none' ? null : ['dimExtGap', '延伸線留空', 'pt']
     };
@@ -583,7 +594,11 @@
       f.line.map(function (pts) {
         return '<polyline points="' + poly(pts) + '" fill="none" stroke="' + s.col + '" stroke-width="' + X(s.lw) + '" stroke-miterlimit="10"/>';
       }).join('') +
-      f.line.map(function (pts) { return '<polyline class="hit" points="' + poly(pts) + '" stroke-width="14"/>'; }).join('')));
+      f.line.map(function (pts) {
+        var d = pts.dir, c = !d ? '' : Math.abs(d[0]) < 0.01 ? ' scrub-y' : Math.abs(d[1]) < 0.01 ? ' scrub-x' : ' scrub-xy';
+        return '<polyline class="hit' + c + '"' + (d ? ' data-scrub-dir="' + X(d[0]) + ',' + X(-d[1]) + '" data-scrub-px="' + X(K * (f.zoom ? f.zoom.k : 1)) + '"' : '') +
+          ' points="' + poly(pts) + '" stroke-width="14"/>';
+      }).join('')));
 
     // 端點的框：圍住箭頭（圓點、斜線在尖端）；點擊範圍順著箭頭（斜線順著斜線），才不會蓋到旁邊的延伸線
     var er = Math.max(s.L * 0.6, 5) + 2;

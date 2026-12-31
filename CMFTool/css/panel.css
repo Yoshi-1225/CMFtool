@@ -656,6 +656,12 @@ input[data-ime-lock] { cursor: text; }
 /* 還沒點進去的數字欄位可以左右拖曳改數字 */
 input[data-num]:not([data-ime-lock]):not([data-scrub="off"]):not(:disabled) { cursor: ew-resize; }
 html.scrubbing, html.scrubbing * { cursor: ew-resize !important; user-select: none !important; }
+.cfig .hit.scrub-y { cursor: ns-resize; }
+.cfig .hit.scrub-x { cursor: ew-resize; }
+.cfig .hit.scrub-xy { cursor: move; }
+.cfig [data-scrub-dir] { touch-action: none; }
+html.scrub-y, html.scrub-y * { cursor: ns-resize !important; }
+html.scrub-xy, html.scrub-xy * { cursor: move !important; }
 /* 拖曳圖上的部位時，滑鼠旁邊顯示數值 */
 .scrub-tip {
   position: fixed; z-index: 30; padding: 2px 7px; pointer-events: none; white-space: nowrap;

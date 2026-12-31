@@ -232,6 +232,8 @@
   // 不要這樣改的欄位加 data-scrub="off"（例如編號表：改了就會重新編號）
   // 拖曳把手：有 data-scrub-for="欄位 id" 的元素（例如標註的圖上的部位），按住左右拖曳改那個欄位，
   //   滑鼠旁邊顯示 data-scrub-label 和數值；只點一下照常是 click（不會點進欄位）
+  //   把手裡按到的東西有 data-scrub-dir="x,y"（畫面上的方向，y 往下）時，改成沿那個方向拖曳 = 加，
+  //   data-scrub-px = 數值 1 在 SVG 裡是多長：拖的東西跟著滑鼠走（例如尺寸線離物件的距離）
   var DRAG_PX = 4, WHEEL_NOTCH = 30;
   var drag = null;   // { el, handle, cap, id, x0, x, acc, v, start, slop, moved }
   var tip = document.createElement('div');
@@ -243,6 +245,19 @@
   function scrubbable(el) {
     return App.isNum(el) && !el.disabled && el.getAttribute('data-scrub') !== 'off' && (!el.readOnly || isLocked(el));
   }
+
+  // 沿著方向拖的把手：{ x, y, px: 每一格幾 px }；不是的話 null（左右拖）
+  function dirOf(t, el) {
+    var g = t.closest('[data-scrub-dir]'), svg = g && g.ownerSVGElement, m = svg && svg.getScreenCTM();
+    if (!m) return null;
+    var d = g.getAttribute('data-scrub-dir').split(',').map(parseFloat);
+    return { x: d[0], y: d[1], px: Math.max(0.5, parseFloat(g.getAttribute('data-scrub-px')) * m.a * stepOf(el)) };
+  }
+  // 從按下的地方拖了多遠（沿著方向）
+  function travel(d, e) { return d.dir ? (e.clientX - d.x0) * d.dir.x + (e.clientY - d.y0) * d.dir.y : e.clientX - d.x0; }
+
+  // 正在拖哪個欄位的把手（還沒開始拖、不是把手 = 空字串）
+  App.scrubbing = function () { return drag && drag.moved && drag.handle ? drag.el.id : ''; };
 
   function factor(el, e) { return e.shiftKey ? 10 : e.altKey && el.hasAttribute('step') ? 0.1 : 1; }
 
@@ -256,13 +271,15 @@
   }
 
   document.addEventListener('pointerdown', function (e) {
+    eatClick = false;
     if (drag && !drag.moved) drag = null;   // 上一次按下沒收到放開（還沒開始拖）：當作沒按過
     var src = !drag && e.button === 0 && !e.ctrlKey && !e.metaKey && sourceOf(e.target);
     if (!src) return;
     var el = src.el, v = parseFloat(el.value), min = parseFloat(el.getAttribute('min'));
     // 把手所在的 SVG 會重畫，滑鼠要抓在不會換掉的 SVG 本身；而且等開始拖了才抓，只點一下時 click 才會落在部位上
     var cap = src.handle ? src.handle.ownerSVGElement || src.handle : el;
-    drag = { el: el, handle: src.handle, cap: cap, id: e.pointerId, x0: e.clientX, x: e.clientX, acc: 0, start: el.value, moved: false,
+    drag = { el: el, handle: src.handle, cap: cap, id: e.pointerId, x0: e.clientX, y0: e.clientY, x: 0, acc: 0,
+      dir: src.handle ? dirOf(e.target, el) : null, start: el.value, moved: false,
       v: isFinite(v) ? v : isFinite(min) ? min : 0, slop: e.pointerType === 'mouse' ? 3 : 6 };   // 繪圖筆點一下會抖，多留一點
     if (!src.handle) { try { cap.setPointerCapture(e.pointerId); } catch (err) {} }
   }, true);
@@ -282,16 +299,19 @@
   document.addEventListener('pointermove', function (e) {
     if (!drag || e.pointerId !== drag.id) return;
     if (!drag.moved) {
-      if (Math.abs(e.clientX - drag.x0) < drag.slop) return;
+      if (Math.abs(e.clientX - drag.x0) + Math.abs(e.clientY - drag.y0) > drag.slop * 2) drag.slid = true;   // 往別的方向拖：不改數值，也不算點一下
+      if (Math.abs(travel(drag, e)) < drag.slop) return;
       drag.moved = true;
       document.documentElement.classList.add('scrubbing');
+      if (drag.dir) document.documentElement.classList.add(Math.abs(drag.dir.x) < 0.01 ? 'scrub-y' : Math.abs(drag.dir.y) < 0.01 ? 'scrub-x' : 'scrub-xy');
       if (drag.handle) { try { drag.cap.setPointerCapture(drag.id); } catch (err) {} }
     }
-    drag.acc += e.clientX - drag.x;
-    drag.x = e.clientX;
-    var n = drag.acc > 0 ? Math.floor(drag.acc / DRAG_PX) : Math.ceil(drag.acc / DRAG_PX);
+    var at = travel(drag, e), px = drag.dir ? drag.dir.px : DRAG_PX;
+    drag.acc += at - drag.x;
+    drag.x = at;
+    var n = drag.acc > 0 ? Math.floor(drag.acc / px) : Math.ceil(drag.acc / px);
     if (!n) return;
-    drag.acc -= n * DRAG_PX;
+    drag.acc -= n * px;
     var v = clampNum(drag.el, drag.v + n * stepOf(drag.el) * factor(drag.el, e));
     if (v === drag.v) return;
     drag.v = v;
@@ -305,12 +325,12 @@
     var d = drag;
     if (!d) return;
     drag = null;
-    document.documentElement.classList.remove('scrubbing');
+    document.documentElement.classList.remove('scrubbing', 'scrub-x', 'scrub-y', 'scrub-xy');
     tip.hidden = true;
     try { d.cap.releasePointerCapture(d.id); } catch (err) {}
-    if (d.handle && d.moved) {
+    if (d.handle && (d.moved || d.slid)) {
       eatClick = true;
-      setTimeout(function () { eatClick = false; }, 0);
+      if (!cancel) setTimeout(function () { eatClick = false; }, 0);   // 按 Esc 時滑鼠還沒放開：等那一次 click
     }
     if (cancel) {
       if (d.el.value !== d.start) { d.el.value = d.start; fire(d.el, 'input'); }
