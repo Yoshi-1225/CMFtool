@@ -3,11 +3,11 @@
  * 平常只調「文字大小」：線寬、圓圈、端點、間距照固定的比例（size.ratio）一起變，其餘收在「細節」。
  *   顏色：常用的幾個色點直接點，最後一個圓是自己選的顏色。
  *   文字大小：一條滑桿和一個數字；在「細節」裡個別調過的，之後照調過的比例變，按「恢復建議比例」改回來。
- * 圖上的部位是 <g data-part="名稱">：點一下，「細節」打開並移到那個部位的設定（[data-pane="名稱"]）；
+ * 圖上的部位是 <g data-part="名稱">：點一下，「細節」只列那個部位的設定（[data-pane="名稱"] 裡的列、data-for 有它的列）；
  * 左右拖曳直接改大小（js/numfield.js 的拖曳把手）。鍵盤：Tab 到部位上按 Enter。
  *
- *   var sb = App.styleBox({ svg, more, size: { input, main, ratio }, reset, color: { input, main, set } })
- *     more：「細節」的 <details>；size.main：字級的欄位；size.ratio：{ 欄位 id: 文字大小的幾倍 }；reset：「恢復建議比例」，比例不一樣時才出現；
+ *   var sb = App.styleBox({ svg, more, name, hidden, size: { input, main, ratio }, reset, color: { input, main, set } })
+ *     more：「細節」的 <details>；name(部位)：標題；hidden()：示範圖用不到的列（選擇器，可以不給）；size.main：字級的欄位；size.ratio：{ 欄位 id: 文字大小的幾倍 }；reset：「恢復建議比例」，比例不一樣時才出現；
  *     color.main：代表目前顏色的欄位；color.set(顏色)：把顏色寫進各個欄位
  *   sb.sync()：欄位的值變了之後呼叫，讓這幾個控制項跟上
  *   App.segment(select)：下拉選單改成一排按鈕（選單留著當資料，改了一樣送出 input、change）
@@ -151,6 +151,7 @@
       var rgb = parseInt(c.slice(1), 16);
       o.svg.closest('.cfig').classList.toggle('inv', ((rgb >> 16) * 0.3 + (rgb >> 8 & 255) * 0.59 + (rgb & 255) * 0.11) > 205);
       segs.forEach(function (s) { s.sync(); });
+      mark();
     }
 
     // 建議比例：每個欄位是文字大小的幾倍（函式 = 看目前的樣子決定；沒有值 = 不管）
@@ -167,22 +168,53 @@
       return all.slice(1).every(function (el) { var v = wanted(el); return v === null || Math.abs(num(el) - v) <= Math.max(0.02, v * 0.03); });
     }
 
-    // 圖上的部位 → 「細節」裡那一組
-    var timer = null;
-    function show(part) {
-      var group = o.more.querySelector('[data-pane="' + part + '"]');
-      if (!group) return;
+    // 點圖上的部位：「細節」只列那個部位的設定，標題換成部位的名稱；再點一次、點空白的地方收起來，「顯示全部」列出全部。
+    // 每一列屬於哪些部位：data-for="部位 部位"，沒寫就看外面的 [data-pane]
+    var part = null, title = o.more.querySelector('summary'), titleAll = title.textContent;
+    var items = Array.prototype.slice.call(o.more.querySelectorAll('.row, .sw, .sub, .hint, .links'));
+    var showAll = document.createElement('button');
+    showAll.type = 'button';
+    showAll.className = 'link show-all';
+    showAll.textContent = '顯示全部';
+    showAll.hidden = true;
+    showAll.addEventListener('click', function () { pick(null); });
+    o.more.appendChild(showAll);
+
+    function belongs(el) {
+      if (el.classList.contains('sub')) return false;
+      if (o.hidden && el.closest(o.hidden())) return false;      // 目前的示範圖用不到的
+      var pane = el.closest('[data-pane]'), parts = el.getAttribute('data-for') || (pane ? pane.getAttribute('data-pane') : '');
+      return parts.split(' ').indexOf(part) >= 0;
+    }
+    function pick(p) {
+      part = p;
+      if (p) o.more.setAttribute('data-only', p); else o.more.removeAttribute('data-only');
+      showAll.hidden = !p;
+      mark();
+    }
+    // 圖重畫、換示範圖之後也要重做
+    function mark() {
+      if (part && !o.svg.querySelector('[data-part="' + part + '"]')) { close(); return; }
+      title.textContent = part ? o.name(part) : titleAll;
+      items.forEach(function (el) { el.classList.toggle('not-part', !!part && !belongs(el)); });
+      Array.prototype.forEach.call(o.svg.querySelectorAll('[data-part]'), function (g) {
+        g.classList.toggle('sel', g.getAttribute('data-part') === part);
+      });
+    }
+    function close() { pick(null); o.more.open = false; }
+    o.more.addEventListener('toggle', function () { if (!o.more.open && part) pick(null); });
+
+    function show(p) {
+      if (p === part) { close(); return; }
+      pick(p);
       o.more.open = true;
-      setTimeout(function () { group.scrollIntoView({ block: 'nearest' }); }, 0);
-      Array.prototype.forEach.call(o.more.querySelectorAll('.flash'), function (g) { g.classList.remove('flash'); });
-      group.classList.add('flash');
-      clearTimeout(timer);
-      timer = setTimeout(function () { group.classList.remove('flash'); }, 1200);
+      setTimeout(function () { o.more.scrollIntoView({ block: 'nearest' }); }, 0);
     }
     function partOf(e) { return e.target.closest && e.target.closest('[data-part]'); }
     o.svg.addEventListener('click', function (e) {
       var g = partOf(e);
       if (g) show(g.getAttribute('data-part'));
+      else if (part) close();
     });
     o.svg.addEventListener('keydown', function (e) {
       var g = (e.key === 'Enter' || e.key === ' ') && partOf(e);

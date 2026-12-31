@@ -136,6 +136,7 @@
       if (v !== null) d.open = v === '1';
     } catch (e) {}
     d.addEventListener('toggle', function () {
+      if (d.hasAttribute('data-only')) return;      // 點圖上的部位打開的（js/stylebox.js）：不算，下次開面板還是收著
       try { localStorage.setItem(key, d.open ? '1' : '0'); } catch (e) {}
     });
   });

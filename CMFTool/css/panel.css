@@ -268,8 +268,7 @@ summary .count { font-weight: 400; color: var(--muted); }
 .more > summary { font-weight: 400; color: var(--muted); }
 .more > summary:hover { color: var(--fg); }
 .more .link { margin-top: 4px; }
-[data-pane] { border-radius: var(--r-ctl); transition: box-shadow .3s, background-color .3s; }
-[data-pane].flash { background: rgba(38, 128, 235, .14); box-shadow: 0 0 0 4px rgba(38, 128, 235, .14); }
+.more .not-part { display: none; }
 .links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 4px; }
 
 #btnFinish { width: 100%; margin-top: 6px; }
@@ -365,6 +364,9 @@ summary .count { font-weight: 400; color: var(--muted); }
 .card .more { padding: 0; }
 .card .more > summary { min-height: 36px; margin: 0; color: var(--fg); flex-direction: row-reverse; justify-content: space-between; }
 .card .more > summary::before { margin: 0 6px 0 0; }
+.card .more[data-only] > summary { color: var(--fg); font-weight: 600; }
+.card .more[data-only] .row, .card .more[data-only] .sw { border-top: 1px solid var(--hair); }
+.card .more .link.show-all { display: block; margin: 8px 0 0; }
 .card .more[open] { padding-bottom: 10px; }
 .card .more .sub { margin: 14px 0 2px; }
 .card .more .links { margin: 12px 0 2px; padding-top: 10px; border-top: 1px solid var(--hair); }

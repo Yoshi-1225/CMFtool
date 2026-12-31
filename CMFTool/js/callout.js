@@ -87,9 +87,9 @@
   }
 
   // ---------- 樣式：常用的設定和標註的圖（js/stylebox.js） ----------
-  // 圖照目前的樣式畫一個標註；點編號、圓圈、引線、端點會移到「細節」裡那個部位的設定，按住左右拖曳直接改大小：
+  // 圖照目前的樣式畫一個標註；點編號、圓圈、引線、端點「細節」就只列那個部位的設定，按住左右拖曳直接改大小：
   // 編號 = 字級、圓圈 = 內距、引線 = 線寬、端點 = 大小（繪圖樣式 = %）
-  var PART_NAMES = { text: "數字", badge: "圓圈", line: "引線", end: "端點" };
+  var PART_NAMES = { text: "編號", badge: "圓圈", line: "引線", end: "端點" };
   App.segment($("endStyle"));
 
   function lum(hex) {
@@ -126,7 +126,7 @@
 
   function num0(id) { return parseFloat($(id).value) || 0; }
   var box = App.styleBox({
-    svg: $("preview"), more: $("styleMore"),
+    svg: $("preview"), more: $("styleMore"), name: function (p) { return PART_NAMES[p]; },
     size: { input: $("mainSize"), main: $("fontSize"), ratio: {
       badgePadding: 0.4, lineWidth: 0.075, endSize: 0.35, gap: 0.2, styleScale: null,
       badgeStrokeWidth: function () { return num0("badgeStrokeWidth") ? 0.075 : 0; }        // 沒有邊框的維持沒有

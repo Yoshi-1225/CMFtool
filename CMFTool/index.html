@@ -67,7 +67,7 @@
 
     <details class="more" id="styleMore" data-key="styleFine">
       <summary>細節</summary>
-    <div class="row">
+    <div class="row" data-for="text badge">
       <label>編號</label>
       <div class="seg" id="lookSeg" role="group" aria-label="編號的樣子">
         <button type="button" data-v="solid" title="實心圓"><span class="lk solid">3</span></button>
@@ -75,7 +75,7 @@
         <button type="button" data-v="plain" title="只有數字"><span class="lk">3</span></button>
       </div>
     </div>
-    <div class="row">
+    <div class="row" data-for="end">
       <label>端點</label>
       <div>
         <select id="endStyle" aria-label="端點">
@@ -86,7 +86,7 @@
         </select>
       </div>
     </div>
-    <div class="row" id="styleRow">
+    <div class="row" data-for="end" id="styleRow">
       <label for="styleName">繪圖樣式</label>
       <div class="pair">
         <input type="text" id="styleName" value="CMF_Arrow" title="文件裡繪圖樣式的名稱，可在樣式中設定箭頭">
@@ -100,7 +100,7 @@
       <label for="mainColor">顏色</label>
       <div class="swatches"><input type="color" id="mainColor" value="#2b7bd6" title="圓圈和引線的顏色；圓圈裡的數字自動用看得清楚的黑或白"></div>
     </div>
-    <div class="row">
+    <div class="row" data-for="text">
       <label for="fontFamily">字體</label>
       <div class="pair">
         <select id="fontFamily"><option value="">預設字體</option></select>
@@ -145,8 +145,11 @@
           <label for="lineWidth">引線</label>
           <div class="pair">
             <input type="number" id="lineWidth" min="0.1" step="0.25" value="0.75" title="線寬 (pt)">
-            <input type="color" id="lineColor" value="#2b7bd6" title="線和端點的顏色">
           </div>
+        </div>
+        <div class="row" data-for="line end">
+          <label for="lineColor">線條顏色</label>
+          <div class="pair"><input type="color" id="lineColor" value="#2b7bd6" title="線和端點的顏色"></div>
         </div>
         <div class="row">
           <label for="gap">線頭間距</label>
@@ -244,7 +247,7 @@
 
   <details class="more" id="dimStyleMore" data-key="dimStyleFine">
     <summary>細節</summary>
-  <div class="row">
+  <div class="row" data-for="end">
     <label>端點</label>
     <div><select id="dimEndStyle">
               <option value="arrow">箭頭</option>
@@ -258,7 +261,7 @@
     <label for="dimMainColor">顏色</label>
     <div class="swatches"><input type="color" id="dimMainColor" value="#000000" title="數字和線條的顏色"></div>
   </div>
-  <div class="row">
+  <div class="row" data-for="text">
     <label for="dimFontFamily">字體</label>
     <div class="pair">
       <select id="dimFontFamily"><option value="">預設字體</option></select>
@@ -269,7 +272,7 @@
     </div>
     <input type="hidden" id="dimFontName">
   </div>
-  <div class="row">
+  <div class="row" data-for="text">
     <label for="dimUnit">單位</label>
     <div class="pair">
       <select id="dimUnit" title="單位">
@@ -349,8 +352,11 @@
           <label for="dimLineWidth">線寬</label>
           <div class="pair">
             <input type="number" id="dimLineWidth" min="0.1" step="0.25" value="0.5" title="線寬 (pt)">
-            <input type="color" id="dimLineColor" value="#000000" title="線條和箭頭的顏色">
           </div>
+        </div>
+        <div class="row" data-for="line end">
+          <label for="dimLineColor">線條顏色</label>
+          <div class="pair"><input type="color" id="dimLineColor" value="#000000" title="線條和箭頭的顏色"></div>
         </div>
         <div class="row only-rect">
           <label for="dimOffset">距離</label>
@@ -390,7 +396,7 @@
     </div>
     <div class="only-circle" data-pane="round">
       <div class="sub">直徑・半徑</div>
-        <div class="row">
+        <div class="row" data-for="line">
           <label for="dimRadMode">標法</label>
           <select id="dimRadMode" title="直徑、半徑怎麼標。已經標好的尺寸，按「套用到全部」或「套用到選取」改成新的標法">
             <option value="leader" selected>引線拉到圓外</option>
@@ -399,11 +405,11 @@
             <option value="auto">自動（放得下就畫在圓裡）</option>
           </select>
         </div>
-        <div class="row">
+        <div class="row" data-for="line">
           <label for="dimAngle">角度</label>
           <input type="number" id="dimAngle" step="15" value="45" title="直徑、半徑標在哪個方向 (°)：0 = 右，90 = 上，45 = 右上。圓角也會挑最靠這個方向的角（新增時決定）">
         </div>
-        <div class="row">
+        <div class="row" data-for="line">
           <label for="dimLeader">引線</label>
           <div class="pair">
             <input type="number" id="dimLeader" min="0" step="1" value="12" title="引線從圓周往外拉多長 (pt)">
@@ -414,7 +420,7 @@
             </select>
           </div>
         </div>
-        <div class="row">
+        <div class="row" data-for="text">
           <label for="dimDiaSym">符號</label>
           <div class="pair">
             <select id="dimDiaSym" title="直徑的符號（字體裡沒有時，符號會改用有這個字的字體）">
@@ -429,7 +435,7 @@
             </select>
           </div>
         </div>
-        <label class="sw" title="半徑畫在圓裡面或穿過圓心時，在圓心畫一個十字">半徑的圓心畫十字<input type="checkbox" id="dimCenterMark" checked></label>
+        <label class="sw" data-for="line" title="半徑畫在圓裡面或穿過圓心時，在圓心畫一個十字">半徑的圓心畫十字<input type="checkbox" id="dimCenterMark" checked></label>
     </div>
     <div class="sub">量測</div>
     <label class="sw" title="量到線條的外緣，跟「變形」面板勾「使用預視邊界」一樣；不勾 = 只量形狀（線條中間）">量的時候含線寬<input type="checkbox" id="dimVisible"></label>

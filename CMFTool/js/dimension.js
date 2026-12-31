@@ -324,7 +324,8 @@
   function partName(p) { return p === 'line' && figMode === 'circle' && drawnRad !== 'inside' ? '引線' : PART_NAMES[p]; }
   App.segment($('dimEndStyle'));
   var box = App.styleBox({
-    svg: $('dimPreview'), more: $('dimStyleMore'),
+    svg: $('dimPreview'), more: $('dimStyleMore'), name: partName,
+    hidden: function () { return figMode === 'circle' ? '.only-rect' : '.only-circle'; },
     size: { input: $('dimMainSize'), main: $('dimFontSize'),
       ratio: { dimLineWidth: 0.0625, dimEndSize: 0.5, dimTextGap: 0.25, dimBreakGap: 0.3, dimExtGap: 0.25, dimExtOver: 0.25, dimLeader: 1.5, dimOffset: 1.75 } },
     reset: $('btnDimReset'),
