@@ -2,6 +2,7 @@
  * CMF 表 — Illustrator 端 (ExtendScript / ES3)
  * 內建的 CMF 表格和標題欄：資料存在 .ai 裡（群組的備註），不需要 Excel。面板在 js/cmftable.js
  *   表格：群組「CMF 表格」，備註 CMF_TABLE|{ w, h, data:{ title, rows:[{ n, name, qty, color, hex, mat, fin, tex, note }], st } }
+ *   標題：群組「CMF 標題」，備註 CMF_TITLE|{ w, h, data:{ text, st } }，放在表格那個工作區的左上角；內容跟著表格的 title（見 syncTitle）
  *   標題欄：群組「CMF 標題欄」，備註 CMF_INFO|{ w, h, data:{ company, dept, model, designer, date, rev, st } }
  *   st = { size 字級, accent 主色, font / bold 字體的 PostScript 名稱（空白 = 預設） }
  * 列的 n 就是標註編號：第 3 列說明編號 3 的標註。標註重新編號時，列跟著換號碼（見 moved，由 host.jsx 呼叫）。
@@ -11,13 +12,14 @@
  */
 $.global.CMFTable = (function () {
     var LAYER = "CMF Table", FRAME = "CMF_Frame";
-    var T = { tag: "CMF_TABLE|", name: "CMF 表格" }, I = { tag: "CMF_INFO|", name: "CMF 標題欄" };
-    var LINE = "#C4C4C4", INK = "#000000", VALUE = "#1A2B51", ACCENT = "#136AB2";
+    var T = { tag: "CMF_TABLE|", name: "CMF 表格" }, I = { tag: "CMF_INFO|", name: "CMF 標題欄" },
+        N = { tag: "CMF_TITLE|", name: "CMF 標題" };
+    var LINE = "#C4C4C4", INK = "#000000", VALUE = "#1A2B51", ACCENT = "#136ab2";
     var FONTS = [["MicrosoftJhengHeiUIRegular", "MicrosoftJhengHeiUIBold"], ["MicrosoftJhengHeiRegular", "MicrosoftJhengHeiBold"],
                  ["PingFangTC-Regular", "PingFangTC-Semibold"], ["NotoSansTC-Regular", "NotoSansTC-Bold"]];
 
     // 以下的長度都是字級的倍數
-    var ROW = 1.46, HEAD = 1.62, TITLE = 2.25, TITLE_GAP = 0.55, PAD = 0.3;
+    var ROW = 1.46, HEAD = 1.62, TITLE = 2.25, PAD = 0.3;
     // 欄寬是最小值，內容比較長時自動加寬。sw = 色塊，標題跟前一欄（Color）合在一起
     var COLS = [
         { k: "n", t: "Item", w: 3.55, a: "c" }, { k: "name", t: "Name", w: 14.8 }, { k: "qty", t: "Qty", w: 3.6, a: "c" },
@@ -69,6 +71,8 @@ $.global.CMFTable = (function () {
         return { company: str(o.company), dept: str(o.dept), model: str(o.model), designer: str(o.designer),
                  date: str(o.date), rev: str(o.rev), st: cleanStyle(o.st) };
     }
+
+    function cleanTitle(o) { return { text: str(o.text), st: cleanStyle(o.st) }; }
 
     function isKind(it, kind) {
         return it && it.typename === "GroupItem" && it.note && String(it.note).indexOf(kind.tag) === 0;
@@ -182,7 +186,7 @@ $.global.CMFTable = (function () {
     function drawTable(d, container, data) {
         var g = newGroup(container, T), s = data.st.size, fonts = fontsOf(g, data.st), accent = data.st.accent;
         var pad = PAD * s, i, c, r, cells = [], widths = [], x = [0], total = 0;
-        var top = data.title ? (TITLE + TITLE_GAP) * s : 0, y0 = top + HEAD * s, bottom = y0 + data.rows.length * ROW * s;
+        var y0 = HEAD * s, bottom = y0 + data.rows.length * ROW * s;
 
         for (c = 0; c < COLS.length; c++) widths.push(COLS[c].w * s);
         // 內容
@@ -202,18 +206,15 @@ $.global.CMFTable = (function () {
             widths[c] = Math.max(widths[c], ht.width + pad * 2);
             heads.push({ t: ht, c: c });
         }
-        var title = data.title ? text(g, data.title, TITLE * s, accent, fonts, true, d) : null;
         for (c = 0; c < widths.length; c++) { total += widths[c]; x.push(total); }
-        if (title && title.width > total) { widths[widths.length - 1] += title.width - total; total = title.width; x[x.length - 1] = total; }
 
         for (i = 0; i < cells.length; i++) {
             put(cells[i].t, s, x[cells[i].c], y0 + cells[i].r * ROW * s, widths[cells[i].c], ROW * s, pad, COLS[cells[i].c].a);
         }
         for (i = 0; i < heads.length; i++) {
             c = heads[i].c;
-            put(heads[i].t, s, x[c], top, widths[c] + (COLS[c].k === "color" ? widths[c + 1] : 0), HEAD * s, pad, "c");
+            put(heads[i].t, s, x[c], 0, widths[c] + (COLS[c].k === "color" ? widths[c + 1] : 0), HEAD * s, pad, "c");
         }
-        if (title) put(title, TITLE * s, 0, 0, total, TITLE * s, 0, "l");
 
         // 底色、色塊、格線都放在文字下面
         var back = g.groupItems.add();
@@ -224,9 +225,17 @@ $.global.CMFTable = (function () {
         var lw = s * 0.05;
         for (r = 1; r <= data.rows.length; r++) line(back, 0, y0 + r * ROW * s, total, y0 + r * ROW * s, lw, d);
         if (data.rows.length) for (c = 0; c < x.length; c++) line(back, x[c], y0, x[c], bottom, lw, d);
-        rect(back, 0, top, total, HEAD * s, accent, d);
+        rect(back, 0, 0, total, HEAD * s, accent, d);
         back.zOrder(ZOrderMethod.SENDTOBACK);
         return finish(g, T, total, bottom, data, d);
+    }
+
+    // 字級是表格的 TITLE 倍
+    function drawTitle(d, container, data) {
+        var g = newGroup(container, N), s = TITLE * data.st.size;
+        var t = text(g, data.text, s, data.st.accent, fontsOf(g, data.st), true, d), w = t.width;
+        put(t, s, 0, 0, w, s, 0, "l");
+        return finish(g, N, w, s, data, d);
     }
 
     function drawInfo(d, container, data) {
@@ -263,7 +272,15 @@ $.global.CMFTable = (function () {
         return finish(g, I, W, 4 * h, data, d);
     }
 
-    function draw(d, container, kind, data) { return kind === T ? drawTable(d, container, data) : drawInfo(d, container, data); }
+    // 使用中的圖層鎖定或隱藏時，Illustrator 不讓腳本畫線（就算是畫在別的圖層）：畫的時候先切到表格的圖層
+    function draw(d, container, kind, data) {
+        var active = d.activeLayer;
+        try { d.activeLayer = container.typename === "Layer" ? container : container.layer; } catch (e) {}
+        try {
+            if (kind === N) return drawTitle(d, container, data);
+            return kind === T ? drawTable(d, container, data) : drawInfo(d, container, data);
+        } finally { try { d.activeLayer = active; } catch (e2) {} }
+    }
 
     // 外框的範圍 [左, 上, 右, 下]：文字比格子高也不影響位置
     function frameOf(g) {
@@ -301,16 +318,71 @@ $.global.CMFTable = (function () {
         return fresh;
     }
 
-    // 內容有變的才重畫；回傳重畫了幾個
-    function update(d, kind, data, clean) {
-        var gs = groupsOf(d, kind), n = 0, want = json(data);
-        for (var i = 0; i < gs.length; i++) {
-            var m = metaOf(gs[i], kind);
-            if (m && m.data && json(clean(m.data)) === want) continue;
+    // 內容有變的才重畫；回傳重畫了幾個。force：沒變也重畫
+    function update(d, kind, data, clean, force) {
+        var gs = groupsOf(d, kind), n = 0, i, m;
+        // 沒給字級：沿用原本的
+        for (i = 0; i < gs.length && !data.st.size; i++) {
+            m = metaOf(gs[i], kind);
+            if (m && m.data) data.st.size = clean(m.data).st.size;
+        }
+        var want = json(data);
+        for (i = 0; i < gs.length; i++) {
+            m = metaOf(gs[i], kind);
+            if (!force && m && m.data && json(clean(m.data)) === want) continue;
             redraw(d, gs[i], kind, data);
             n++;
         }
         return n;
+    }
+
+    /* ---------- 標題：每個放了表格的工作區左上角一個 ---------- */
+    function marginOf(a) { return Math.min(a[2] - a[0], a[1] - a[3]) * 0.03; }
+
+    // 改表格都經過這裡：表格重畫，標題跟著更新；還沒有標題的工作區補一個，標題清空就拿掉。
+    // 舊版的標題畫在表格裡（文件裡沒有標題的群組）：表格重畫一次，標題就搬出來
+    function updateTable(d, table) {
+        var old = table.title && !groupsOf(d, N).length;
+        return update(d, T, table, cleanTable, old) + syncTitle(d, table);
+    }
+
+    function syncTitle(d, table) {
+        var ts = groupsOf(d, N), i, n = 0, has = {}, data = { text: table.title, st: table.st };
+        if (!table.title) {
+            for (i = ts.length - 1; i >= 0; i--) {
+                var saved = H().openAncestors(ts[i]);
+                try { ts[i].remove(); n++; } finally { H().restoreTemp(saved); }
+            }
+            return n;
+        }
+        n = update(d, N, data, cleanTitle);
+        ts = groupsOf(d, N);
+        for (i = 0; i < ts.length; i++) has[H().artboardOf(d, frameOf(ts[i]))] = true;
+        var gs = groupsOf(d, T);
+        for (i = 0; i < gs.length; i++) {
+            var b = frameOf(gs[i]), ab = H().artboardOf(d, b);
+            if (has[ab]) continue;
+            has[ab] = true;
+            addTitle(d, gs[i], b, ab, data);
+            n++;
+        }
+        return n;
+    }
+
+    // 左邊跟表格對齊（表格在右半部時靠工作區左邊）；表格不在工作區裡時放在表格上面
+    function addTitle(d, table, b, ab, data) {
+        var meta = metaOf(table, T), scale = meta && meta.w ? (b[2] - b[0]) / meta.w : 1, saved = H().openAncestors(table);
+        try {
+            var g = draw(d, table.layer, N, data), x = b[0], y = b[1] + data.st.size * scale * (TITLE + 0.55), f;
+            if (Math.abs(scale - 1) > 0.0005) g.resize(scale * 100, scale * 100, true, true, true, true, scale * 100, Transformation.TOPLEFT);
+            if (ab >= 0) {
+                var a = d.artboards[ab].artboardRect, m = marginOf(a);
+                y = a[1] - m;
+                if (x < a[0] || x > (a[0] + a[2]) / 2) x = a[0] + m;
+            }
+            f = frameOf(g);
+            g.translate(x - f[0], y - f[1]);
+        } finally { H().restoreTemp(saved); }
     }
 
     /* ---------- 第一次放進文件 ---------- */
@@ -319,19 +391,20 @@ $.global.CMFTable = (function () {
 
     function place(d, table, info) {
         var a = d.artboards[d.artboards.getActiveArtboardIndex()].artboardRect;   // [左, 上, 右, 下]
-        var W = a[2] - a[0], margin = Math.min(W, a[1] - a[3]) * 0.03, active = d.activeLayer;
+        var W = a[2] - a[0], margin = marginOf(a), active = d.activeLayer;
         var size = Math.max(3, Math.round(W * 0.68 / tableEm() * 2) / 2), layer = H().getLayer(d, true, LAYER), g, b, tb = null;
         if (table) {
             if (!table.st.size) table.st.size = size;
-            g = drawTable(d, layer, table);
+            g = draw(d, layer, T, table);
             b = frameOf(g);
             g.translate(a[0] + margin - b[0], a[3] + margin - b[3]);
+            syncTitle(d, table);
         }
         var gs = groupsOf(d, T);
         if (gs.length) tb = frameOf(gs[0]);
         if (info) {
             if (!info.st.size) info.st.size = table ? table.st.size : size;
-            g = drawInfo(d, layer, info);
+            g = draw(d, layer, I, info);
             b = frameOf(g);
             var x = a[2] - margin - (b[2] - b[0]), y = a[3] + margin;
             if (tb && tb[2] + info.st.size > x && tb[0] < a[2] && tb[2] > a[0] && tb[3] < y + (b[1] - b[3]) && tb[1] > y) y = tb[1] + info.st.size;
@@ -354,8 +427,8 @@ $.global.CMFTable = (function () {
         finally { H().restoreCoords(coords); }
     }
 
-    // o = { doc, table, info, moves: [[舊編號, 新編號], ...] }：table、info 沒有就不動，文件裡還沒有的會放進去；
-    // moves：列換了號碼時，標註也跟著換
+    // o = { doc, table, info, moves: [[舊編號, 新編號], ...], drops: [編號, ...] }：table、info 沒有就不動，文件裡還沒有的會放進去；
+    // moves：列換了號碼時，標註也跟著換；drops：刪掉的零件（原本的編號），標註一起刪
     function save(optStr) {
         var coords = H().useDocCoords();
         try {
@@ -363,12 +436,13 @@ $.global.CMFTable = (function () {
             if (o.doc && o.doc !== H().docKey(d)) return '{"ok":false,"other":true,"msg":"已經換到別的文件，剛才的修改沒有寫進去"}';
             var table = o.table ? cleanTable(o.table) : null, info = o.info ? cleanInfo(o.info) : null, n = 0;
             var newT = table && !groupsOf(d, T).length, newI = info && !groupsOf(d, I).length;
-            if (table && !newT) n += update(d, T, table, cleanTable);
+            if (table && !newT) n += updateTable(d, table);
             if (info && !newI) n += update(d, I, info, cleanInfo);
             if (newT || newI) {
                 place(d, newT ? table : null, newI ? info : null);
                 n++;
             }
+            if (o.drops && o.drops.length) H().removeNumbers(d, o.drops);
             if (o.moves && o.moves.length) H().mapNumbers(d, o.moves);     // 最後才換：前面失敗時標註還沒動，面板可以再試一次
             if (!sel || !sel.length) d.selection = null;
             return '{"ok":true,"changed":' + n + ',"created":' + (newT || newI ? "true" : "false") + "}";
@@ -376,7 +450,14 @@ $.global.CMFTable = (function () {
         finally { H().restoreCoords(coords); }
     }
 
-    // 標註改了編號（重新編號、互換）：表格的列跟著換。map(n) 回傳新的編號，沒有這個編號的標註時回傳 0，排到最後
+    // 表格的列號，由小到大；沒有表格 = []
+    function rowNumbers(d) {
+        var data = dataOf(d, T, cleanTable), out = [];
+        if (data) for (var i = 0; i < data.rows.length; i++) out.push(data.rows[i].n);
+        return out.sort(function (a, b) { return a - b; });
+    }
+
+    // 標註改了編號（依位置排序）：表格的列跟著換。map(n) 回傳新的編號，沒有這個編號的標註時回傳 0，排到最後
     function moved(d, map) {
         var data = dataOf(d, T, cleanTable);
         if (!data) return;
@@ -390,7 +471,7 @@ $.global.CMFTable = (function () {
             var nums = H().numbers(d);
             for (i = 0; i < nums.length; i++) max = Math.max(max, nums[i].num);
             for (i = 0; i < rest.length; i++) rest[i].n = ++max;
-            update(d, T, cleanTable(data), cleanTable);
+            updateTable(d, cleanTable(data));
         } finally { H().restoreCoords(coords); }
     }
 
@@ -408,5 +489,5 @@ $.global.CMFTable = (function () {
         finally { H().restoreCoords(coords); }
     }
 
-    return { read: read, save: save, moved: moved, select: select };
+    return { read: read, save: save, moved: moved, rowNumbers: rowNumbers, select: select };
 })();

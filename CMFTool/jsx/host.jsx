@@ -346,9 +346,21 @@ $.global.CMF = (function () {
 
     function failNote(r) { return r.failed ? "（" + r.failed + " 個無法更新" + (r.why ? "：" + r.why : "") + "）" : ""; }
 
-    function nextNumber(d, o) {
-        return o.startMode === "auto" ? maxNumber(d) + 1 : parseInt(o.startNumber, 10) || 1;
+    // 接下來要用的 n 個編號：CMF 表裡還沒標的零件先用，都標了就接在最後面
+    function freeNumbers(d, n) {
+        var used = {}, out = [], max = maxNumber(d), cs = allCallouts(d), i;
+        var rows = $.global.CMFTable ? $.global.CMFTable.rowNumbers(d) : [];
+        for (i = 0; i < cs.length; i++) used[noteParts(cs[i]).num] = true;
+        for (i = 0; i < rows.length; i++) {
+            if (rows[i] > max) max = rows[i];
+            if (!used[rows[i]] && out.length < n) out.push(rows[i]);
+        }
+        while (out.length < n) out.push(++max);
+        return out;
     }
+
+    // o.target：面板指定這條線標哪個零件；沒有指定（快捷鍵腳本）就用下一個
+    function nextNumber(d, o) { return parseInt(o.target, 10) || freeNumbers(d, 1)[0]; }
 
     // ---------- 互動新增 ----------
     // 面板按「新增」後切到鋼筆工具，鋼筆本身就有預覽線。
@@ -493,19 +505,18 @@ $.global.CMF = (function () {
             for (i = 0; i < lines.length; i++) reversePath(lines[i]);
             lines = sortByMode(lines, function (l) { return l.pathPoints[0].anchor; }, o.sortMode);
 
-            var start = nextNumber(d, o);
+            var nums = freeNumbers(d, o.sameNumber ? 1 : lines.length);
             var layer = getLayer(d, true), made = [];
             for (i = 0; i < lines.length; i++) {
-                made.push(buildCallout(d, lines[i], o.sameNumber ? start : start + i, styleStr, layer));
+                made.push(buildCallout(d, lines[i], nums[o.sameNumber ? 0 : i], styleStr, layer));
             }
             d.selection = made;
-            var next = o.sameNumber ? start + 1 : start + lines.length;
-            return res(true, "已建立 " + made.length + " 個標註", next);
+            return res(true, "已建立 " + made.length + " 個標註", nums[nums.length - 1] + 1);
         } catch (e) { return res(false, e.message); }
     }
 
     // ---------- 編號 ----------
-    // 依位置重新編號；共用同一號碼的標註會維持共用
+    // 依圖上的位置重新編號；共用同一號碼的標註會維持共用。CMF 表的列跟著排，還沒標的零件排在後面
     function renumber(optStr) {
         try {
             var d = getDoc(), o = parse(optStr), cs = allCallouts(d), i;
@@ -529,7 +540,7 @@ $.global.CMF = (function () {
                 return 0;
             });
             d.selection = null;
-            return res(true, "已重新編號 1–" + (next - 1), next);
+            return res(true, "已依圖上的位置排序 1–" + (next - 1), next);
         } catch (e) { return res(false, e.message); }
     }
 
@@ -546,7 +557,7 @@ $.global.CMF = (function () {
             }
             for (i = 0; i < cs.length; i++) made.push(rebuild(d, cs[i], n, noteParts(cs[i]).style, key));
             d.selection = made;
-            return res(true, "已將 " + made.length + " 個標註設為 " + n);
+            return res(true, "已將 " + made.length + " 個標註改成 " + n);
         } catch (e) { return res(false, e.message); }
     }
 
@@ -562,6 +573,20 @@ $.global.CMF = (function () {
             var p = noteParts(cs[i]);
             for (k = 0; k < moves.length; k++) {
                 if (moves[k][0] === p.num && moves[k][1] !== p.num) { rebuild(d, cs[i], moves[k][1], p.style); break; }
+            }
+        }
+    }
+
+    // 刪掉零件：它的標註一起刪
+    function removeNumbers(d, nums) {
+        var cs = allCallouts(d), i, k;
+        for (i = cs.length - 1; i >= 0; i--) {
+            for (k = 0; k < nums.length; k++) {
+                if (noteParts(cs[i]).num !== nums[k]) continue;
+                var saved = openAncestors(cs[i]);
+                try { cs[i].remove(); }
+                finally { restoreTemp(saved); }
+                break;
             }
         }
     }
@@ -663,22 +688,6 @@ $.global.CMF = (function () {
                 d.views[0].centerPoint = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
             }
             return res(true, "已選取編號 " + o.num + "（" + cs.length + " 個）");
-        } catch (e) { return res(false, e.message); }
-    }
-
-    // 編號表改號：目標號碼已存在時，兩個號碼互換
-    function changeNumber(optStr) {
-        try {
-            var d = getDoc(), o = parse(optStr), from = parseInt(o.from, 10), to = parseInt(o.to, 10), i;
-            if (!(to > 0)) return res(false, "編號需為正整數");
-            if (from === to) return res(true, "");
-            var a = calloutsWithNumber(d, from), b = calloutsWithNumber(d, to);
-            if (a.length === 0) return res(false, "找不到編號 " + from);
-            for (i = 0; i < a.length; i++) rebuild(d, a[i], to, noteParts(a[i]).style);
-            for (i = 0; i < b.length; i++) rebuild(d, b[i], from, noteParts(b[i]).style);
-            moveRows(d, function (n) { return n === from ? to : (n === to ? from : n); });
-            d.selection = null;
-            return res(true, b.length ? from + " 與 " + to + " 已互換" : "已將 " + from + " 改為 " + to);
         } catch (e) { return res(false, e.message); }
     }
 
@@ -2145,7 +2154,7 @@ $.global.CMF = (function () {
         _: {
             getDoc: getDoc, docKey: docKey, esc: esc, getLayer: getLayer, hexToColor: hexToColor, hasGlyph: hasGlyph,
             openAncestors: openAncestors, restoreTemp: restoreTemp, keepState: keepState, artboardOf: artboardOf,
-            useDocCoords: useDocCoords, restoreCoords: restoreCoords, numbers: numbers, mapNumbers: mapNumbers
+            useDocCoords: useDocCoords, restoreCoords: restoreCoords, numbers: numbers, mapNumbers: mapNumbers, removeNumbers: removeNumbers
         },
         beginAdd: beginAdd,
         pollAdd: pollAdd,
@@ -2156,7 +2165,6 @@ $.global.CMF = (function () {
         setNumber: setNumber,
         listNumbers: listNumbers,
         selectNumber: selectNumber,
-        changeNumber: changeNumber,
         syncAll: syncAll,
         restyle: restyle,
         relayout: relayout,

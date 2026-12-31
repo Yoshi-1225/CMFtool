@@ -9,7 +9,7 @@
   var App = window.CMFApp = {
     cep: cep,
     excel: null,     // js/excel.js 提供：cmfInfo()、numbersChanged()、pickCells()
-    table: null,     // js/cmftable.js 提供：names()、setName()、showExcel()
+    table: null,     // js/cmftable.js 提供：零件清單 state()、move()、setName()⋯
     on: function (name, fn) { (handlers[name] = handlers[name] || []).push(fn); },
     emit: function (name, data) {
       (handlers[name] || []).forEach(function (fn) { try { fn(data); } catch (e) { console.error(e); } });

@@ -5,7 +5,7 @@
   var KEY = "cmfCalloutSettings";
   var STYLE_FIELDS = ["fontSize", "textColor", "fontName", "badge", "badgeColor", "badgeTextColor", "badgePadding",
     "badgeStrokeWidth", "badgeStrokeColor", "lineWidth", "lineColor", "endStyle", "endSize", "styleName", "styleScale", "gap"];
-  var FIELDS = ["lineMode", "continuous", "startMode", "startNumber", "sortMode", "sameNumber", "autoSync"].concat(STYLE_FIELDS);
+  var FIELDS = ["lineMode", "continuous", "sortMode", "sameNumber", "autoSync"].concat(STYLE_FIELDS);
   var MODE_TIPS = {
     straight: "點目標點 → 點編號位置",
     elbow: "點目標點 → 點轉折點 → 點編號位置",
@@ -58,7 +58,9 @@
     FIELDS.forEach(function (k) {
       if (!o || o[k] === undefined) return;
       var el = $(k);
-      if (el.type === "checkbox") el.checked = !!o[k]; else el.value = o[k];
+      if (el.type === "checkbox") el.checked = !!o[k];
+      else if (el.tagName === "SELECT") App.setField(el, o[k]);     // 舊版存的選項可能已經沒有了
+      else el.value = o[k];
     });
   }
 
@@ -112,7 +114,6 @@
     var o = readSettings();
     $("badgeRows").classList.toggle("hidden", !o.badge);
     $("styleRow").classList.toggle("hidden", o.endStyle !== "style");
-    $("startNumber").disabled = o.startMode === "auto";
     $("badgeStrokeColor").disabled = !(o.badgeStrokeWidth > 0);
     // 編號的顏色：有圓圈底時是圓圈裡的數字顏色
     boxOf("textColor").classList.toggle("hidden", !!o.badge);
@@ -372,25 +373,35 @@
     }, true);
   }
 
-  // ---------- 編號表 ----------
-  // 有 CMF 表時，每一列可以直接填零件名稱（跟表格分頁是同一份）；沒有、但有指定 Excel 的 CMF 清單時，選擇對應的物件
-  var refreshing = false, refreshAgain = false;
+  // ---------- 零件清單 ----------
+  // 跟表格分頁是同一份（js/cmftable.js 的 App.table）：排第幾列就是幾號，圓圈實心 = 圖上已經標了。
+  // 點還沒標的零件就開始畫它的標註，點標過的就移過去。還沒有 CMF 表時，列出圖上的標註編號。
+  // 沒有 CMF 表、但有指定 Excel 的 CMF 清單時，每個編號選擇對應的物件（xl）
+  var xl = null, renaming = 0;      // xl：{ list: Excel 的 CMF 清單, keys: { 編號: 物件 } }；renaming：正在改名稱的編號
+
+  function parts() { return App.table ? App.table.state() : { table: false, rows: [], gaps: false }; }
+  function partAt(n) { return parts().rows.filter(function (r) { return r.n === n; })[0] || null; }
+  function partLabel(r) { return r.n + (r.name ? " " + r.name : ""); }
+
   function refreshTable() {
     if (!cep) return;
     if (refreshing) { refreshAgain = true; return; }
     refreshing = true;
     run("CMF.listNumbers()", function (r) {
       var info = App.excel ? App.excel.cmfInfo() : Promise.resolve(null);
-      var own = App.table ? App.table.names() : Promise.resolve(null);
-      Promise.all([info, own]).then(function (res) {
-        renderTable(r, res[1] ? null : res[0], res[1]);
+      Promise.all([info, App.table.load()]).then(function (res) {
+        var keys = {};
+        ((r && r.items) || []).forEach(function (it) { keys[it.num] = it.key; });
+        xl = res[0] && !parts().table ? { list: res[0], keys: keys } : null;
+        renderParts();
         if (App.excel) App.excel.numbersChanged(r);
-      }).catch(function () { renderTable(r, null); }).then(function () {
+      }).catch(function () { xl = null; renderParts(); }).then(function () {
         refreshing = false;
         if (refreshAgain) { refreshAgain = false; refreshTable(); }
       });
     }, true);
   }
+  var refreshing = false, refreshAgain = false;
 
   function option(value, text, selected) {
     var o = document.createElement("option");
@@ -400,195 +411,288 @@
     return o;
   }
 
-  // parts：CMF 表的編號 → 名稱；list：Excel 的 CMF 清單
-  function renderTable(r, list, parts) {
-    var box = $("numTable");
-    var items = (r && r.items) || [];
-    var names = list && !list.error ? list.names : null;
-    var total = items.reduce(function (s, it) { return s + it.count; }, 0);
+  function span(cls, text) {
+    var e = document.createElement("span");
+    e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
 
-    var info = $("tableInfo"), meta = "";
-    if (items.length) meta = items.length + " 個" + (total > items.length ? "，" + total + " 處" : "");
-    info.classList.remove("warn");
+  function rowButton(svg, title, fn) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "icon-btn";
+    b.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + svg + "</svg>";
+    b.title = title;
+    b.setAttribute("aria-label", title.split("：")[0]);
+    b.addEventListener("click", function (e) { e.stopPropagation(); fn(); });
+    return b;
+  }
+  var PLUS = '<path d="M8 3.5v9M3.5 8h9"/>', PEN = '<path d="M10.8 3.2l2 2L6 12l-2.6.6L4 10z"/>';
+
+  function renderMeta(st) {
+    var info = $("tableInfo"), done = 0, total = 0, meta = "";
+    st.rows.forEach(function (r) { if (r.count) done++; total += r.count; });
+    if (st.table) meta = "已標 " + done + " / " + st.rows.length;
+    else if (done) meta = done + " 個" + (total > done ? "，" + total + " 處" : "");
+    info.classList.toggle("warn", !!(xl && xl.list.error));
     info.title = "";
-    if (list && list.error) {
-      meta = list.error;
-      info.classList.add("warn");
-    } else if (names) {
-      var linked = items.filter(function (it) { return it.key; }).length;
-      if (items.length) meta += " · 已對應 " + linked;
-      info.title = "CMF 清單：" + list.label;
-    }
-    if (parts && items.length) {
-      var blank = items.filter(function (it) { return !parts[it.num]; }).length;
-      if (blank) meta += " · " + blank + " 個沒有名稱";
+    if (xl && xl.list.error) meta = xl.list.error;
+    else if (xl) {
+      if (done) meta += " · 已對應 " + st.rows.filter(function (r) { return xl.keys[r.n]; }).length;
+      info.title = "CMF 清單：" + xl.list.label;
     }
     info.textContent = meta;
-    $("btnLinkExcel").hidden = !!(list || parts);
+    $("btnLinkExcel").hidden = !!(xl || st.table);
+    $("btnGaps").hidden = !st.gaps;
+  }
 
-    // 正在編輯某一格時不重畫，避免打字被打斷
-    var active = document.activeElement;
+  function renderParts() {
+    var st = parts(), box = $("numTable"), active = document.activeElement;
+    renderMeta(st);
+    renderAddButton();
+    // 正在改名稱、選物件時不重畫，避免打字被打斷
     if (box.contains(active) && (active.tagName === "INPUT" || active.tagName === "SELECT")) return;
-
-    if (!items.length) {
+    renaming = 0;
+    fillReassign(st);
+    var top = box.scrollTop;
+    box.innerHTML = "";
+    if (!st.rows.length) {
       box.innerHTML = '<div class="empty">還沒有標註</div>';
       return;
     }
-    var known = {}, owner = {};
-    if (names) names.forEach(function (n) { known[n.name] = true; });
-    items.forEach(function (it) { if (it.key && owner[it.key] === undefined) owner[it.key] = it.num; });
+    st.rows.forEach(function (r) { box.appendChild(partRow(r, st, box)); });
+    box.scrollTop = top;
+  }
 
-    box.innerHTML = "";
-    items.forEach(function (it) {
-      var row = document.createElement("div");
-      row.className = "numrow";
-      row.title = "點一下選取並移到這個標註";
+  function partRow(r, st, box) {
+    var row = document.createElement("div"), current = adding && target && target.n === r.n;
+    row.className = "numrow" + (current ? " is-target" : "");
+    row.setAttribute("data-n", r.n);
+    row.title = adding ? "接下來標這個零件" : r.count ? "點一下選取並移到這個標註" : "點一下，到圖上畫這個零件的標註";
 
-      var input = document.createElement("input");
-      input.type = "number";
-      input.min = "1";
-      input.setAttribute("data-scrub", "off");   // 不能拖曳、滾輪改：改了就會重新編號
-      input.value = it.num;
-      input.setAttribute("aria-label", "編號 " + it.num);
-      input.title = "改號碼後按 Enter；號碼已存在時兩個互換";
-      input.addEventListener("click", function (e) { e.stopPropagation(); });
-      input.addEventListener("focus", function () { setTimeout(function () { input.select(); }, 0); });
-      input.addEventListener("keydown", function (e) {
-        if (e.key === "Enter") input.blur();
-        if (e.key === "Escape") { input.value = it.num; input.blur(); }
-      });
-      input.addEventListener("change", function () {
-        var to = parseInt(input.value, 10);
-        if (!(to > 0) || to === it.num) { input.value = it.num; return; }
-        callHost("changeNumber", { from: it.num, to: to }, function () { setTimeout(refreshTable, 0); });
-      });
-      row.appendChild(input);
+    var grip = span("grip");
+    grip.innerHTML = '<svg viewBox="0 0 10 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="4" r="1.1"/><circle cx="7" cy="4" r="1.1"/><circle cx="3" cy="8" r="1.1"/><circle cx="7" cy="8" r="1.1"/><circle cx="3" cy="12" r="1.1"/><circle cx="7" cy="12" r="1.1"/></svg>';
+    grip.title = "拖曳換順序：編號跟著換";
+    grip.addEventListener("pointerdown", function (e) { if (!adding) App.dragRow(e, row, box, ".numrow", App.table.move); });
+    grip.addEventListener("click", function (e) { e.stopPropagation(); });
+    row.appendChild(grip);
+    row.appendChild(span("nbadge" + (r.count ? " on" : ""), r.n));
 
-      if (parts) {
-        var part = document.createElement("input");
-        part.type = "text";
-        part.className = "part";
-        part.value = parts[it.num] || "";
-        part.placeholder = "零件名稱";
-        part.setAttribute("spellcheck", "false");
-        part.setAttribute("aria-label", "編號 " + it.num + " 的零件名稱");
-        part.title = "零件名稱：跟表格的 Name 欄是同一個";
-        part.addEventListener("click", function (e) { e.stopPropagation(); });
-        part.addEventListener("keydown", function (e) {
-          if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) part.blur();
-          if (e.key === "Escape") { part.value = parts[it.num] || ""; part.blur(); }
-        });
-        // 還在編號表裡繼續打下一個名稱時先不寫進表格，避免 Illustrator 搶走鍵盤焦點
-        part.addEventListener("change", function () {
-          parts[it.num] = part.value;
-          App.table.setName(it.num, part.value);
-        });
-        row.appendChild(part);
-      } else if (names) {
-        var sel = document.createElement("select");
-        sel.setAttribute("aria-label", "編號 " + it.num + " 對應的物件");
-        sel.appendChild(option("", "—", !it.key));
-        names.forEach(function (n) {
-          var other = owner[n.name] !== undefined && owner[n.name] !== it.num ? "（" + owner[n.name] + "）" : "";
-          sel.appendChild(option(n.name, n.name + other, n.name === it.key));
-        });
-        if (it.key && !known[it.key]) {
-          sel.appendChild(option(it.key, it.key + "（清單中沒有）", true));
-          row.classList.add("is-missing");
-        }
-        sel.classList.toggle("is-empty", !it.key);
-        sel.title = it.key || "選擇對應的物件";
-        sel.addEventListener("click", function (e) { e.stopPropagation(); });
-        sel.addEventListener("change", function () {
-          callHost("setLink", { num: it.num, key: sel.value }, function () {
-            sel.blur();
-            setTimeout(refreshTable, 0);
-          });
-        });
-        row.appendChild(sel);
-      } else {
-        row.appendChild(document.createElement("span"));
+    if (xl) row.appendChild(linkSelect(r, row));
+    else {
+      if (st.table) {
+        var chip = span("tsw" + (r.hex ? "" : " none"));
+        chip.style.background = r.hex || "";
+        row.appendChild(chip);
       }
+      row.appendChild(span("part" + (r.name ? "" : " is-empty"), r.name || (st.table ? "未填名稱" : "")));
+    }
 
-      var count = document.createElement("span");
-      count.className = "count";
-      count.textContent = it.count > 1 ? "×" + it.count : "";
-      count.title = it.count > 1 ? it.count + " 處使用這個編號" : "";
-      row.appendChild(count);
-
-      row.addEventListener("click", function () { callHost("selectNumber", { num: it.num, center: true }); });
-      box.appendChild(row);
+    row.appendChild(span("count", r.count > 1 ? "×" + r.count : st.table && !r.count ? "未標" : ""));
+    if (!adding) {
+      var acts = span("acts");
+      if (st.table) acts.appendChild(rowButton(PEN, "改名稱", function () { rename(r.n); }));
+      if (r.count) acts.appendChild(rowButton(PLUS, "再標一處：同一個零件，編號一樣", function () { startAdd(r.n, true); }));
+      row.appendChild(acts);
+    }
+    row.addEventListener("click", function () {
+      if (adding) { target = { n: r.n, once: false }; renderParts(); setStatus(addTip()); }
+      else if (r.count) callHost("selectNumber", { num: r.n, center: true });
+      else startAdd(r.n);
     });
+    return row;
+  }
+
+  // 改名稱：跟表格的 Name 欄是同一個。Enter 接著改下一個；離開欄位才寫進表格，避免 Illustrator 搶走鍵盤焦點
+  function rename(n) {
+    var r = partAt(n), row = $("numTable").querySelector('.numrow[data-n="' + n + '"]');
+    if (!r || !row) return;
+    var old = row.querySelector(".part"), input = document.createElement("input");
+    renaming = n;
+    input.type = "text";
+    input.className = "part";
+    input.value = r.name;
+    input.placeholder = "零件名稱";
+    input.setAttribute("spellcheck", "false");
+    input.setAttribute("aria-label", "編號 " + n + " 的零件名稱");
+    var cancel = false;
+    input.addEventListener("click", function (e) { e.stopPropagation(); });
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
+        var st = parts().rows, i = st.map(function (x) { return x.n; }).indexOf(n);
+        if (i + 1 < st.length) rename(st[i + 1].n); else input.blur();
+      }
+      if (e.key === "Escape") { cancel = true; input.blur(); }
+    });
+    input.addEventListener("blur", function () {
+      if (!cancel && input.value !== r.name) App.table.setName(n, input.value);
+      var name = cancel ? r.name : input.value.trim();
+      var s = span("part" + (name ? "" : " is-empty"), name || "未填名稱");
+      if (renaming === n) renaming = 0;
+      // 晚一步才換掉：馬上拿掉欄位的話，「離開欄位就寫進表格」（focusout）收不到
+      setTimeout(function () {
+        if (input.parentNode) input.parentNode.replaceChild(s, input);
+        if (!renaming) renderParts();
+      }, 0);
+    });
+    row.replaceChild(input, old);
+    input.focus();
+    input.select();
+  }
+
+  // Excel 的 CMF 清單：這個編號對應哪個物件
+  function linkSelect(r, row) {
+    var sel = document.createElement("select"), key = xl.keys[r.n] || "", names = xl.list.names || [], owner = {}, known = false;
+    Object.keys(xl.keys).forEach(function (n) { if (xl.keys[n] && owner[xl.keys[n]] === undefined) owner[xl.keys[n]] = +n; });
+    sel.setAttribute("aria-label", "編號 " + r.n + " 對應的物件");
+    sel.appendChild(option("", "—", !key));
+    names.forEach(function (n) {
+      if (n.name === key) known = true;
+      var other = owner[n.name] !== undefined && owner[n.name] !== r.n ? "（" + owner[n.name] + "）" : "";
+      sel.appendChild(option(n.name, n.name + other, n.name === key));
+    });
+    if (key && !known) {
+      sel.appendChild(option(key, key + "（清單中沒有）", true));
+      row.classList.add("is-missing");
+    }
+    sel.disabled = !!xl.list.error;
+    sel.classList.toggle("is-empty", !key);
+    sel.title = key || "選擇對應的物件";
+    sel.addEventListener("click", function (e) { e.stopPropagation(); });
+    sel.addEventListener("change", function () {
+      callHost("setLink", { num: r.n, key: sel.value }, function () {
+        sel.blur();
+        setTimeout(refreshTable, 0);
+      });
+    });
+    return sel;
+  }
+
+  // 標錯零件：選取的標註改成另一個零件的編號
+  function fillReassign(st) {
+    var sel = $("reassign");
+    if (document.activeElement === sel) return;
+    sel.innerHTML = "";
+    sel.appendChild(option("", "選擇零件…", true));
+    st.rows.forEach(function (r) { sel.appendChild(option(r.n, partLabel(r))); });
+    sel.disabled = !st.rows.length;
   }
 
   // ---------- 互動新增 ----------
+  // target：正在標的零件 { n, once: 標完這個就結束 }；null = 還沒有 CMF 表，編號由 Illustrator 端接下去
+  var target = null;
+
+  // 下一個要標的：after 後面第一個還沒標的，沒有就從頭找；全部標了 = 新的零件（fresh）
+  function nextTarget(after) {
+    var st = parts();
+    if (!st.table) return null;
+    var free = st.rows.filter(function (r) { return !r.count; });
+    var hit = free.filter(function (r) { return r.n > (after || 0); })[0] || free[0];
+    if (hit) return { n: hit.n };
+    return { n: st.rows.reduce(function (m, r) { return Math.max(m, r.n); }, 0) + 1, fresh: true };
+  }
+
+  function targetLabel(t) { return t.fresh ? "新零件 " + t.n : partLabel(partAt(t.n) || t); }
+
+  function addTip() {
+    var tip = MODE_TIPS[$("lineMode").value];
+    return target ? targetLabel(target) + "：" + tip : tip;
+  }
+
+  function addSettings() {
+    var o = readSettings();
+    if (target) o.target = target.n;
+    return o;
+  }
+
+  function renderAddButton() {
+    var t = adding ? null : nextTarget();
+    $("btnAdd").textContent = adding ? "結束新增" : "新增標註" + (t ? "：" + targetLabel(t) : "");
+    $("btnAdd").classList.toggle("active", adding);
+  }
+
+  // 畫好一條：記下來，換下一個。回傳還要不要繼續
+  function advance(r) {
+    var was = target, n = r.next - 1;
+    App.table.added(n);
+    if (!$("continuous").checked || (was && was.once)) return false;
+    target = nextTarget(n);
+    renderParts();
+    if (was && !was.fresh && target && target.fresh) {
+      setStatus(r.msg + "，零件都標好了");
+      return null;
+    }
+    setStatus(r.msg + (target ? "，接著標 " + addTip() : "，繼續點下一個目標點"));
+    return true;
+  }
+
   function updateFinishButton() {
     $("btnFinish").classList.toggle("hidden", !(adding && $("lineMode").value === "free"));
   }
 
   function finishFree() {
     if (!adding) return;
-    run("CMF.finishFree(" + q(readSettings()) + ")", function (r) {
-      if (!r.ok) return;
-      afterAdded(r);
-      if ($("continuous").checked) setStatus(r.msg + "，繼續點下一個目標點");
-      else stopAdd(false);
+    run("CMF.finishFree(" + q(addSettings()) + ")", function (r) {
+      if (!r.ok || !r.next) return;
+      var go = advance(r);
+      if (!go) stopAdd(false, go === null);
     });
   }
 
   var adding = false, pollTimer = null, polling = false, idleSince = 0;
   var IDLE_LIMIT = 45000; // 連續模式閒置太久自動結束，避免誤轉換其他線段
 
-  function startAdd() {
+  // n：標哪個零件，沒寫 = 下一個還沒標的；once：只標一處
+  function startAdd(n, once) {
     if (!cep) { setStatus("請在 Illustrator 中開啟此面板", true); return; }
+    if (adding) return;
     if (picking) stopPick();
-    callHost("beginAdd", null, function (r) {
-      if (!r.ok) return;
-      adding = true;
-      idleSince = Date.now();
-      $("btnAdd").textContent = "結束新增";
-      $("btnAdd").classList.add("active");
-      updateFinishButton();
-      if (!r.msg) setStatus(MODE_TIPS[$("lineMode").value]);
-      pollTimer = setInterval(poll, 200);
+    // 先寫完、重新讀一次：使用者可能剛在畫布上刪了標註
+    App.table.flush().then(App.table.load).then(function () {
+      target = n ? { n: n, once: !!once } : nextTarget();
+      callHost("beginAdd", null, function (r) {
+        if (!r.ok) return;
+        adding = true;
+        idleSince = Date.now();
+        updateFinishButton();
+        renderParts();
+        if (!r.msg) setStatus(addTip());
+        clearInterval(pollTimer);
+        pollTimer = setInterval(poll, 200);
+      });
     });
   }
 
-  function stopAdd(keepTool) {
+  // quiet：狀態列維持現在的字
+  function stopAdd(keepTool, quiet) {
     clearInterval(pollTimer);
     pollTimer = null;
     adding = false;
-    $("btnAdd").textContent = "新增標註";
-    $("btnAdd").classList.remove("active");
     updateFinishButton();
-    run("CMF.endAdd(" + (keepTool ? "true" : "false") + "," + q(readSettings()) + ")", afterAdded);
+    run("CMF.endAdd(" + (keepTool ? "true" : "false") + "," + q(addSettings()) + ")", function (r) {
+      if (!quiet) setStatus(r.msg, !r.ok);
+      afterAdded();
+    }, true);
+    target = null;
+    renderParts();
   }
 
-  function afterAdded(r) {
-    if (r && r.ok && r.next && $("startMode").value === "manual") {
-      $("startNumber").value = r.next;
-      saveSettings();
-    }
-    refreshTable();
-  }
+  function afterAdded() { App.table.settle().then(refreshTable); }
 
   function poll() {
     if (polling || !adding) return;
     polling = true;
-    run("CMF.pollAdd(" + q(readSettings()) + ")", function (r) {
+    run("CMF.pollAdd(" + q(addSettings()) + ")", function (r) {
       polling = false;
       if (!adding || !r) return;
       if (r.state === "drawing") { idleSince = Date.now(); return; }
       if (r.state === "error") { setStatus(r.msg, true); stopAdd(true); return; }
       if (r.state === "done") {
         idleSince = Date.now();
-        afterAdded(r);
-        if ($("continuous").checked) {
-          setStatus(r.msg + "，繼續點下一個目標點");
-        } else {
-          setStatus(r.msg);
-          stopAdd(false);
-        }
+        var go = advance(r);
+        if (go === false) setStatus(r.msg);
+        if (!go) stopAdd(false, true);
         return;
       }
       if ($("continuous").checked && Date.now() - idleSince > IDLE_LIMIT) {
@@ -661,7 +765,16 @@
   });
 
   $("btnConvert").addEventListener("click", function () { callHost("convert", readSettings(), afterAdded); });
-  $("btnRenumber").addEventListener("click", function () { callHost("renumber", readSettings(), refreshTable); });
+  $("btnRenumber").addEventListener("click", function () {
+    App.table.flush().then(function () { callHost("renumber", readSettings(), refreshTable); });
+  });
+  $("btnGaps").addEventListener("click", function () { App.table.compact(); });
+  $("reassign").addEventListener("change", function () {
+    var n = parseInt($("reassign").value, 10);
+    $("reassign").value = "";
+    $("reassign").blur();
+    if (n > 0) App.table.flush().then(function () { callHost("setNumber", { num: n }, refreshTable); });
+  });
   $("btnRefresh").addEventListener("click", refreshTable);
   $("btnLinkExcel").addEventListener("click", function () {
     App.table.showExcel(false);
@@ -679,10 +792,6 @@
   });
   $("btnSelectAll").addEventListener("click", function () { callHost("selectAll"); });
   $("btnToggle").addEventListener("click", function () { callHost("toggleLayer"); });
-  $("btnSetNumber").addEventListener("click", function () {
-    callHost("setNumber", { num: parseInt($("setNumberValue").value, 10) }, refreshTable);
-  });
-
   // 滑鼠移回面板或切換文件時，更新編號表（使用者可能在畫布上刪除或複製了標註）
   var lastEnter = 0;
   document.body.addEventListener("mouseenter", App.whenIdle(function () {
@@ -697,6 +806,8 @@
     try { cep.addEventListener("documentAfterActivate", refreshTable); } catch (e) {}
   }
   App.on("theme", renderPreview);
+  App.on("parts", renderParts);        // 表格分頁改了零件清單
+  App.on("tab", function (name) { if (name === "callout") refreshTable(); });
   App.on("numbers", refreshTable);   // Excel 連動頁改了 CMF 清單或自動對應之後
 
   // 縮放分頁縮放了文件：樣式裡跟尺寸有關的數值用同一個倍率縮放

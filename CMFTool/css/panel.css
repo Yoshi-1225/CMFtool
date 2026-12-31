@@ -307,21 +307,28 @@ summary .count { font-weight: 400; color: var(--muted); }
 /* 編號表 */
 .numtable { border: 1px solid var(--line-soft); border-radius: 10px; max-height: 260px; overflow-y: auto; }
 .numrow {
-  display: grid; grid-template-columns: 38px 1fr auto;
-  align-items: center; gap: 6px;
-  height: 28px; padding: 0 6px 0 4px;
+  position: relative; display: flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 6px 0 2px;
   border-bottom: 1px solid var(--line-soft);
   cursor: pointer;
 }
+/* 編號：空心 = 圖上還沒標，實心 = 標了 */
+.nbadge {
+  flex: none; min-width: 20px; height: 18px; padding: 0 3px; border: 1px solid var(--line); border-radius: 9px;
+  color: var(--muted); font-size: 10.5px; font-weight: 600; line-height: 16px; text-align: center;
+}
+.nbadge.on { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); }
+.numrow .part { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.numrow .part.is-empty { color: var(--muted); }
+.numrow select { flex: 1; min-width: 0; }
+.numrow:hover .grip { opacity: 1; }
+.numrow.is-target { background: var(--surface); box-shadow: inset 2px 0 0 var(--accent); }
+.numrow.is-target .part { font-weight: 600; }
+.numrow .acts { display: none; flex: none; gap: 2px; }
+.numrow:hover .acts, .numrow .acts:focus-within { display: flex; }
+.numrow:hover .acts:not(:empty) { margin-left: -2px; }
 .numrow:last-child { border-bottom: 0; }
 .numrow:hover { background: var(--hover); }
-.numrow input {
-  height: 20px; padding: 0; text-align: center; font-weight: 600;
-  background: transparent; border-color: transparent;
-}
-.numrow input:hover { border-color: var(--line); }
-.numrow input:focus { background: var(--field); }
-.numrow input::-webkit-inner-spin-button, .numrow input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 /* 下拉箭頭平常隱藏，滑過該列才出現 */
 .numrow select {
   -webkit-appearance: none; appearance: none;
@@ -339,7 +346,7 @@ summary .count { font-weight: 400; color: var(--muted); }
 .numrow select.is-empty { color: var(--muted); }
 .numrow.is-missing select { color: var(--warn); }
 .numrow .count { color: var(--muted); font-size: 10px; min-width: 14px; text-align: right; }
-.numrow input.part { padding: 0 4px; text-align: left; font-weight: 400; }
+.numrow input.part { height: 20px; padding: 0 4px; }
 .empty { padding: 12px; color: var(--muted); text-align: center; }
 
 /* ---------- 表格分頁 ---------- */
@@ -359,12 +366,6 @@ summary .count { font-weight: 400; color: var(--muted); }
 .grip { flex: none; display: grid; place-items: center; width: 14px; height: 24px; color: var(--muted); opacity: .45; cursor: grab; touch-action: none; }
 .trow:hover .grip { opacity: 1; }
 .grip svg { width: 10px; height: 16px; }
-.trow input.tnum {
-  flex: none; width: 26px; height: 20px; margin-left: -4px; padding: 0; text-align: center; font-weight: 600;
-  background: transparent; border-color: transparent;
-}
-.trow input.tnum:hover { border-color: var(--line); }
-.trow input.tnum:focus { background: var(--field); border-color: var(--accent); }
 /* 色塊；none = 沒有色塊（斜線） */
 .tsw { flex: none; width: 12px; height: 12px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(128, 128, 128, .55); }
 .tsw.none { background: linear-gradient(to top right, transparent 45%, var(--muted) 45%, var(--muted) 55%, transparent 55%); }
@@ -395,12 +396,12 @@ summary .count { font-weight: 400; color: var(--muted); }
 .tclear { width: 18px; }
 .tcolor.none .tclear { visibility: hidden; }
 
-.trow.dragging { opacity: .45; }
-.trow.drop-before::before, .trow.drop-after::after {
+.trow.dragging, .numrow.dragging { opacity: .45; }
+.trow.drop-before::before, .trow.drop-after::after, .numrow.drop-before::before, .numrow.drop-after::after {
   content: ""; position: absolute; left: 4px; right: 4px; z-index: 2; height: 2px; border-radius: 1px; background: var(--accent);
 }
-.trow.drop-before::before { top: -1px; }
-.trow.drop-after::after { bottom: -1px; }
+.trow.drop-before::before, .numrow.drop-before::before { top: -1px; }
+.trow.drop-after::after, .numrow.drop-after::after { bottom: -1px; }
 
 /* 面板拉寬：每一列攤開成一行，像試算表 */
 @media (min-width: 700px) {

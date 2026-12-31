@@ -1,5 +1,6 @@
 /* CMF Tool — 表格分頁：內建的 CMF 表和標題欄，不需要 Excel
- * 資料存在 .ai 裡（jsx/table.jsx），這裡只是編輯：零件清單的每一列 = 一個標註編號。
+ * 資料存在 .ai 裡（jsx/table.jsx），這裡只是編輯：零件清單排第幾列就是幾號，圖上的標註指向清單裡的零件。
+ * 標註分頁（js/callout.js）顯示的是同一份清單的窄版，透過 App.table 讀和改。
  * 什麼時候寫進 Illustrator：游標離開清單、標題欄的欄位時。打字中途不寫，因為 Illustrator 執行腳本時會搶走鍵盤焦點（見 App.typing）；
  * 用滑鼠做的（排序、刪除、選顏色）馬上寫。
  * 面板寬的時候一列攤開成一行（像試算表），窄的時候點一列展開；同一份 HTML，由 css 切換。 */
@@ -58,6 +59,7 @@
   var S = {
     doc: null, name: '', nums: [], table: null, info: null,
     dirty: false, saving: false, again: false,
+    drops: [],          // 還沒從文件刪掉的標註：刪掉的零件原本的編號
     moved: {},          // 還沒寫進文件的換號碼：原本的編號 → 現在的
     open: 0             // 展開的那一列（編號）
   };
@@ -164,9 +166,9 @@
   function rowAt(n) { return S.table ? S.table.rows.filter(function (r) { return r.n === n; })[0] || null : null; }
   function hasCallout(n) { return S.nums.some(function (x) { return x.num === n; }); }
 
-  // 清單顯示的列：表格的列，加上還沒有列的標註編號（ghost：填了東西才會進表格）
+  // 清單顯示的列：表格的列，加上還沒有列的標註編號（ghost：下次寫入時變成表格的一列空白的）
   function shown() {
-    var rows = S.table.rows.slice(), have = {};
+    var rows = S.table ? S.table.rows.slice() : [], have = {};
     rows.forEach(function (r) { have[r.n] = true; });
     S.nums.forEach(function (x) { if (!have[x.num]) { var g = blankRow(x.num); g.ghost = true; rows.push(g); } });
     return rows.sort(byNum);
@@ -182,8 +184,10 @@
   // 換號碼：列和標註一起換。map = { 舊: 新 }
   function applyMoves(map) {
     var to = function (n) { return map[n] || n; };
-    S.table.rows.forEach(function (r) { r.n = to(r.n); });
-    S.table.rows.sort(byNum);
+    if (S.table) {
+      S.table.rows.forEach(function (r) { r.n = to(r.n); });
+      S.table.rows.sort(byNum);
+    }
     S.nums.forEach(function (x) {
       var from = x.from || x.num;
       x.num = to(x.num);
@@ -193,10 +197,10 @@
     if (S.open) S.open = to(S.open);
   }
 
-  // 照新的順序排：號碼還是原本那幾個
+  // 照新的順序排：第幾列就是幾號
   function reorder(order) {
-    var nums = order.map(function (r) { return r.n; }).sort(function (a, b) { return a - b; }), map = {};
-    order.forEach(function (r, i) { map[r.n] = nums[i]; });
+    var map = {};
+    order.forEach(function (r, i) { map[r.n] = i + 1; });
     applyMoves(map);
   }
 
@@ -304,6 +308,7 @@
       S.table = r.table || null;
       S.info = r.info || null;
       S.moved = {};
+      S.drops = [];
       if (other || !(editing() || coloring())) render(); else S.stale = true;
     });
     return loading;
@@ -316,21 +321,26 @@
 
   // msg：寫好之後狀態列顯示的字
   function commit(msg) {
-    if (!S.table && !S.info) return Promise.resolve();
+    if (!S.table && !S.info && !S.drops.length && !Object.keys(S.moved).length) return Promise.resolve();
     if (S.saving) { S.again = msg || true; return Promise.resolve(); }
     var moves = Object.keys(S.moved).filter(function (k) { return S.moved[k] !== +k; }).map(function (k) { return [+k, S.moved[k]]; });
+    var drops = S.drops;
+    if (S.table) S.nums.forEach(function (x) { ensure(x.num); });       // 有標註的都是一列
     S.saving = true;
     S.dirty = false;
     S.moved = {};
+    S.drops = [];
+    App.emit('parts');
     S.nums.forEach(function (x) { delete x.from; });
     saveDefaults();
-    return host('save', { doc: S.doc, table: S.table, info: S.info, moves: moves }).then(function (r) {
+    return host('save', { doc: S.doc, table: S.table, info: S.info, moves: moves, drops: drops }).then(function (r) {
       S.saving = false;
       if (!r.ok) {
         S.again = false;
         App.setStatus(r.msg, true);
         if (!r.other) {                                   // 還沒寫進去：留著，下次再試
           S.dirty = true;
+          S.drops = drops.concat(S.drops);
           if (!Object.keys(S.moved).length) {
             moves.forEach(function (m) { S.moved[m[0]] = m[1]; S.nums.forEach(function (x) { if (x.num === m[1]) x.from = m[0]; }); });
           }
@@ -342,7 +352,7 @@
       }
       if (S.again && !r.other) { var m = S.again; S.again = false; return commit(m === true ? '' : m); }
       if (S.dirty) return;
-      return load().then(function () { if (moves.length || r.created) App.emit('numbers'); });
+      return load().then(function () { if (moves.length || drops.length || r.created) App.emit('numbers'); });
     });
   }
 
@@ -360,13 +370,13 @@
   function renderMeta() {
     if (!S.table) return;
     var n = S.table.rows.length, meta = $('tblMeta');
-    var ghosts = shown().length - n;
     meta.classList.toggle('warn', S.dirty);
-    meta.textContent = S.dirty ? '點面板空白處就會更新到表格' : n + ' 列' + (ghosts ? '，' + ghosts + ' 個標註還沒填' : '');
+    meta.textContent = S.dirty ? '點面板空白處就會更新到表格' : n + ' 列';
   }
 
   function render() {
     S.stale = false;
+    App.emit('parts');
     hideSuggest();
     $('tblEmpty').hidden = !!S.table;
     $('tblBody').hidden = !S.table;
@@ -427,24 +437,12 @@
     var top = el('div', 'trow-top');
     var grip = el('span', 'grip');
     grip.innerHTML = GRIP;
-    grip.title = '拖曳換順序：標註的編號跟著換';
-    grip.addEventListener('pointerdown', function (e) { startDrag(e, row, r.n); });
+    grip.title = '拖曳換順序：標註的編號跟著換（鍵盤：Alt + ↑↓）';
+    grip.addEventListener('pointerdown', function (e) { App.dragRow(e, row, list, '.trow', function (i, to) { if (moveTo(i, to)) commit(MOVED); }); });
     top.appendChild(grip);
 
-    var num = el('input', 'tnum');
-    num.type = 'number';
-    num.min = '1';
-    num.setAttribute('data-scrub', 'off');
-    num.value = r.n;
-    num.title = '標註編號：改成已經有的號碼時，兩列互換，標註也跟著換';
-    num.setAttribute('aria-label', '編號 ' + r.n);
-    num.addEventListener('click', function (e) { e.stopPropagation(); });
-    num.addEventListener('focus', function () { setTimeout(function () { num.select(); }, 0); });
-    num.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') num.blur();
-      if (e.key === 'Escape') { num.value = r.n; num.blur(); }
-    });
-    num.addEventListener('change', function () { setTimeout(function () { changeNum(r.n, parseInt(num.value, 10)); }, 0); });
+    var on = hasCallout(r.n), num = el('span', 'nbadge' + (on ? ' on' : ''), r.n);
+    num.title = on ? '圖上已經標了' : '圖上還沒標：到標註分頁點這個零件就可以標';
     top.appendChild(num);
 
     var chip = el('span', 'tsw'), name = el('span', 'tname'), sum = el('span', 'tsum');
@@ -543,8 +541,8 @@
     }
 
     var acts = el('div', 'tacts');
-    acts.appendChild(iconButton(COPY, '複製這一列：放在下一列，後面的編號往後移', function () { duplicate(r.n); }));
-    acts.appendChild(iconButton(BIN, r.ghost ? '這個編號還沒有資料' : '刪除這一列：沒有標註的編號，後面的會往前遞補', function () { removeRow(r.n); }));
+    acts.appendChild(iconButton(COPY, '複製這一列：放在下一列，後面的編號往後移（標註也跟著改）', function () { duplicate(r.n); }));
+    acts.appendChild(iconButton(BIN, '刪除這個零件：它的標註一起刪，後面的編號往前補', function () { removeRow(r.n); }));
     fields.appendChild(acts);
     row.appendChild(fields);
     paint();
@@ -589,17 +587,6 @@
     focusField(n, 'name');
   }
 
-  function changeNum(from, to) {
-    if (!(to > 0) || to === from) { renderRows(); return; }
-    var map = {}, swap = rowAt(to) || hasCallout(to);
-    map[from] = to;
-    if (swap) map[to] = from;
-    applyMoves(map);
-    touch();
-    renderRows();
-    commit(swap ? from + ' 與 ' + to + ' 已互換' : '已將 ' + from + ' 改為 ' + to);
-  }
-
   function duplicate(n) {
     var rows = shown(), max = rows[rows.length - 1].n + 1, src = rowAt(n) || blankRow(n), copy = {}, k;
     for (k in src) copy[k] = src[k];
@@ -607,87 +594,51 @@
     S.table.rows.push(copy);
     var i = rows.map(function (r) { return r.n; }).indexOf(n);
     rows.splice(i + 1, 0, copy);
-    var next = i + 2 < rows.length ? rows[i + 2].n : max;
     reorder(rows);
-    S.open = next;
+    S.open = i + 2;
     touch();
     renderRows();
     commit('已複製編號 ' + n);
   }
 
+  // 零件和它的標註一起刪，後面的往前補
   function removeRow(n) {
-    var r = rowAt(n);
-    if (!r) { App.setStatus('編號 ' + n + ' 是標註，在表格裡還沒有資料'); return; }
-    S.table.rows.splice(S.table.rows.indexOf(r), 1);
-    if (S.open === n) S.open = 0;
-    var msg;
-    if (hasCallout(n)) msg = '已清空編號 ' + n + '（標註還在；先刪掉標註再刪這一列，後面的編號才會遞補）';
-    else {
-      var map = {};
-      shown().forEach(function (x) { if (x.n > n) map[x.n] = x.n - 1; });
-      applyMoves(map);
-      msg = '已刪除編號 ' + n;
+    var r = rowAt(n), at = S.nums.filter(function (x) { return x.num === n; })[0];
+    if (r) S.table.rows.splice(S.table.rows.indexOf(r), 1);
+    if (at) {
+      var from = at.from || at.num;
+      S.drops.push(from);
+      delete S.moved[from];
+      S.nums.splice(S.nums.indexOf(at), 1);
     }
+    if (S.open === n) S.open = 0;
+    reorder(shown());
     touch();
     renderRows();
-    commit(msg);
+    commit('已刪除 ' + n + (r && r.name ? ' ' + r.name : '') + (at ? '和它的 ' + at.count + ' 個標註，在工作區按 Ctrl+Z 可以復原' : ''));
   }
 
-  /* ---------- 拖曳排序 ---------- */
-  var drag = null;
-  function startDrag(e, row, n) {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-    drag = { n: n, row: row, id: e.pointerId, y: e.clientY, at: -1, moved: false };
-    window.addEventListener('pointermove', onDrag);
-    window.addEventListener('pointerup', endDrag);
-    window.addEventListener('pointercancel', cancelDrag);
-    window.addEventListener('keydown', dragKey, true);
-  }
-  function rowEls() { return Array.prototype.slice.call(list.querySelectorAll('.trow')); }
-  function onDrag(e) {
-    if (!drag || (!drag.moved && Math.abs(e.clientY - drag.y) < 4)) return;
-    if (!drag.moved) { drag.moved = true; drag.row.classList.add('dragging'); }
-    var els = rowEls(), at = els.length;
-    for (var i = 0; i < els.length; i++) {
-      var b = els[i].getBoundingClientRect();
-      if (e.clientY < (b.top + b.bottom) / 2) { at = i; break; }
-    }
-    drag.at = at;
-    els.forEach(function (x, j) {
-      x.classList.toggle('drop-before', j === at);
-      x.classList.toggle('drop-after', at === els.length && j === at - 1);
-    });
-  }
-  function stopDrag() {
-    window.removeEventListener('pointermove', onDrag);
-    window.removeEventListener('pointerup', endDrag);
-    window.removeEventListener('pointercancel', cancelDrag);
-    window.removeEventListener('keydown', dragKey, true);
-    rowEls().forEach(function (x) { x.classList.remove('drop-before', 'drop-after', 'dragging'); });
-    var d = drag;
-    drag = null;
-    return d;
-  }
-  function cancelDrag() { stopDrag(); }
-  function dragKey(e) { if (e.key === 'Escape') { e.stopPropagation(); stopDrag(); } }
-  function endDrag() {
-    var d = stopDrag();
-    if (!d || !d.moved) return;
-    var rows = shown(), i = rows.map(function (r) { return r.n; }).indexOf(d.n), at = d.at > i ? d.at - 1 : d.at;
-    if (i < 0 || at === i) return;
-    rows.splice(at, 0, rows.splice(i, 1)[0]);
+  // 把第 i 列移到第 to 列（從 0 算）
+  function moveTo(i, to) {
+    var rows = shown();
+    if (i < 0 || to < 0 || i >= rows.length || to >= rows.length || i === to) return false;
+    rows.splice(to, 0, rows.splice(i, 1)[0]);
     reorder(rows);
     touch();
-    renderRows();
-    commit('順序已更新，標註編號跟著換了');
+    if (S.table) renderRows();
+    return true;
   }
+  var MOVED = '順序已更新，標註編號跟著換了';
 
   /* ---------- 鍵盤、貼上 ---------- */
-  // Enter：同一欄的下一列（跟試算表一樣），最後一列就寫進表格。Esc：離開欄位
+  // Enter：同一欄的下一列（跟試算表一樣），最後一列就寫進表格。Esc：離開欄位。Alt + ↑↓：這一列往上、往下移
   function onKey(e, input, k, n) {
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      var at = shown().map(function (r) { return r.n; }).indexOf(n), to = at + (e.key === 'ArrowUp' ? -1 : 1);
+      if (moveTo(at, to)) { S.open = 0; focusField(to + 1, k); }
+      return;
+    }
     if (suggestKey(e)) return;
     if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
@@ -950,15 +901,30 @@
 
   /* ---------- 給其他分頁用 ---------- */
   App.table = {
-    // 標註分頁的編號表：編號 → 零件名稱；沒有 CMF 表時是 null
-    names: function () {
+    load: load,
+    // 目前的零件清單：table = 有沒有 CMF 表；rows：[{ n, name, hex, count: 有幾個標註 }]；gaps = 中間有空號
+    state: function () {
+      var at = {}, rows = shown();
+      S.nums.forEach(function (x) { at[x.num] = x.count; });
+      rows = rows.map(function (r) { return { n: r.n, name: r.name, hex: r.hex, count: at[r.n] || 0 }; });
+      return { doc: S.doc, table: !!S.table, rows: rows, gaps: rows.some(function (r, i) { return r.n !== i + 1; }) };
+    },
+    move: function (i, to) { if (moveTo(i, to)) commit(MOVED); },
+    // 空號補起來
+    compact: function () { reorder(shown()); touch(); if (S.table) renderRows(); commit('編號已補齊'); },
+    // 剛畫好一個標註：先記著，不用等重新讀取
+    added: function (n) {
+      var x = S.nums.filter(function (v) { return v.num === n; })[0];
+      if (x) x.count++; else S.nums.push({ num: n, count: 1 });
+    },
+    // 標完之後：新的編號在表格裡補一列空白的
+    settle: function () {
       return load().then(function () {
-        if (!S.table) return null;
-        var m = {};
-        S.table.rows.forEach(function (r) { m[r.n] = r.name; });
-        return m;
+        if (S.table && !S.dirty && shown().length > S.table.rows.length) return commit('表格加了新的列，到表格分頁填資料');
       });
     },
+    // 還沒寫進去的先寫（接著要讓 Illustrator 改編號時）
+    flush: function () { return S.dirty ? commit() : Promise.resolve(); },
     // 連續填好幾個名稱時，等游標離開欄位才寫進文件
     setName: function (n, name) {
       if (!S.table) return;
