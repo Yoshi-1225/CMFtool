@@ -576,6 +576,33 @@ $.global.CMFTable = (function () {
     }
     function revTail(r) { return (r.rev ? "_" + r.rev : "") + (shortDate(r.date) ? "_" + shortDate(r.date) : ""); }
 
+    // 複製工作區時 Illustrator 在名稱最後加「 複本」（英文版「 copy」，第二份再加數字）。回傳 [前面的名稱, 加上去的那段]
+    // 這裡和 dropRev 逐字比對，不用正規表示式：測試時 Illustrator 曾經在比對工作區名稱時卡住
+    var COPIES = ["複本", "拷貝", "copy"];
+    function splitCopy(s) {
+        var end = s.length, i, w, p;
+        while (end > 0 && " 0123456789".indexOf(s.charAt(end - 1)) >= 0) end--;
+        for (i = 0; i < COPIES.length; i++) {
+            w = COPIES[i];
+            p = end - w.length;
+            if (p < 2 || s.substring(p, end).toLowerCase() !== w || s.charAt(p - 1) !== " ") continue;
+            while (p > 0 && s.charAt(p - 1) === " ") p--;
+            if (p > 0) return [s.substring(0, p), s.substring(p)];
+        }
+        return [s, ""];
+    }
+    // 拿掉最後面的「_版次_26'1231」；不是這樣結尾就原樣
+    function dropRev(s) {
+        var d = s.lastIndexOf("_"), i, c, r;
+        if (d < 1 || s.length - d !== 8) return s;
+        for (i = 1; i < 8; i++) {
+            c = s.charAt(d + i);
+            if (i === 3 ? c !== "'" : (c < "0" || c > "9")) return s;
+        }
+        r = s.lastIndexOf("_", d - 1);
+        return r < 0 ? s : s.substring(0, r);
+    }
+
     // was：寫入之前的。標題、版次、日期有變（或剛加上標題欄）才改名。
     // 名稱：自己取的留著，只換後面的版次、日期；還是預設的「工作區域 1」，或本來就是照標題取的，用標題。回傳新的名稱，沒改 = ""
     function nameArtboard(d, ab, was) {
@@ -583,7 +610,13 @@ $.global.CMFTable = (function () {
         if (!now || (was && was.title === now.title && was.rev === now.rev && was.date === now.date)) return "";
         var tail = was ? revTail(was) : "";
         if (tail && base.length > tail.length && base.substring(base.length - tail.length) === tail) base = base.substring(0, base.length - tail.length);
-        else base = base.replace(/_[^_]*_\d\d'\d{4}$/, "");
+        else base = dropRev(base);
+        // 複製出來的：版次、日期夾在「複本」前面，也要拿掉，不然會重複
+        var parts = splitCopy(base);
+        if (parts[1]) {
+            base = dropRev(parts[0]);
+            base = now.title && was && was.title !== now.title && base === was.title ? now.title : base + parts[1];
+        }
         if (now.title && (/^\s*(工作區域|工作區|画板|Artboard)?\s*\d*\s*$/i.test(base) || (was && was.title === base))) base = now.title;
         name = base + revTail(now);
         if (name === String(board.name)) return "";
