@@ -25,6 +25,9 @@
     whenIdle: function (fn) {
       return function () { setTimeout(function () { if (!App.typing()) fn(); }, 60); };
     },
+    // 滑鼠從外面移進面板時呼叫。滑鼠停著、下面的清單重畫時，瀏覽器也會送 mouseenter；
+    // 那種不算，不然「更新 → 重畫 → 又更新」會停不下來
+    onEnter: function (fn) { App.on('enter', App.whenIdle(fn)); },
     setStatus: function (msg, isError) {
       var s = $('status');
       s.textContent = msg || '就緒';
@@ -75,6 +78,11 @@
       App.emit('tab', name);
     }
   };
+
+  var over = false;
+  document.documentElement.addEventListener('mouseenter', function () { if (!over) { over = true; App.emit('enter'); } });
+  document.documentElement.addEventListener('mouseleave', function () { over = false; });
+  window.addEventListener('blur', function () { over = false; });
 
   /* ---------- 分頁 ---------- */
   Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) {

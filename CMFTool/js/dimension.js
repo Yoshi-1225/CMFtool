@@ -778,7 +778,7 @@
   App.on('scaled', scaleSize);
   App.on('fonts', setFonts);
   var autoRefresh = App.whenIdle(refresh);
-  document.documentElement.addEventListener('mouseenter', autoRefresh);
+  App.onEnter(refresh);
   window.addEventListener('focus', autoRefresh);
   if (cep) {
     try { cep.addEventListener('documentAfterActivate', refresh); } catch (e) {}

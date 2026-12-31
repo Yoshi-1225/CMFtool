@@ -999,11 +999,11 @@
   $("btnToggle").addEventListener("click", function () { callHost("toggleLayer"); });
   // 滑鼠移回面板或切換文件時，更新編號表（使用者可能在畫布上刪除或複製了標註）
   var lastEnter = 0;
-  document.body.addEventListener("mouseenter", App.whenIdle(function () {
+  App.onEnter(function () {
     if (adding || Date.now() - lastEnter < 800) return;
     lastEnter = Date.now();
     refreshTable();
-  }));
+  });
 
   if (cep) {
     try { cep.addEventListener("com.cmf.callout.add", function () { if (adding) stopAdd(false); else startAdd(); }); } catch (e) {}

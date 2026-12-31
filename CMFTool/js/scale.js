@@ -177,7 +177,7 @@
   // 在 Illustrator 裡換了選取之後，滑鼠移回面板時更新
   App.on('tab', function (name) { if (name === 'scale') refresh(); });
   var autoRefresh = App.whenIdle(refresh);
-  document.documentElement.addEventListener('mouseenter', autoRefresh);
+  App.onEnter(refresh);
   window.addEventListener('focus', autoRefresh);
   if (cep) {
     try { cep.addEventListener('documentAfterActivate', refresh); } catch (e) {}

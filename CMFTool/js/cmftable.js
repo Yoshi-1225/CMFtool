@@ -1093,8 +1093,7 @@
   App.on('fonts', fillFonts);
   App.on('tab', function (name) { if (name === 'table') load(); });
   App.on('scaled', function () { load(); });
-  var auto = App.whenIdle(function () { if (!$('page-table').hidden) load(); });
-  document.documentElement.addEventListener('mouseenter', auto);
+  App.onEnter(function () { if (!$('page-table').hidden) load(); });
   // 點了別的工作區、直接在成品上改了表格：Illustrator 沒有通知，每秒看一次
   var looking = false;
   if (cep) setInterval(function () {
