@@ -21,8 +21,8 @@
     { k: 'note', t: '備註', say: 'Note' }
   ];
   var KEYS = FIELDS.map(function (f) { return f.k; });
-  var INFO = ['company', 'dept', 'model', 'designer', 'date', 'rev'];
-  var SHARED = ['company', 'dept', 'model', 'designer'];      // 印刷標題欄跟標題欄一樣的欄位
+  var INFO = ['company', 'dept', 'model', 'designer', 'date', 'rev', 'conf'];     // conf：右上角「公司名 Confidential」的公司名
+  var SHARED = ['company', 'dept', 'model', 'designer', 'conf'];      // 印刷標題欄跟標題欄一樣的欄位
   var ART = ['title'].concat(SHARED, ['date', 'scale', 'rev']);
 
   // 下拉選項的預設值。自己新增、移掉的存在這台電腦（OPTIONS）；文件裡用過但不在選項裡的，接在後面
@@ -251,12 +251,12 @@
   function loadDefaults() { try { return JSON.parse(localStorage.getItem(DEFAULTS)) || {}; } catch (e) { return {}; } }
   function saveDefaults() {
     var i = S.info || {}, d = loadDefaults();
-    ['company', 'dept', 'designer'].forEach(function (k) { if (i[k]) d[k] = i[k]; });
+    ['company', 'dept', 'designer', 'conf'].forEach(function (k) { if (i[k]) d[k] = i[k]; });
     if (S.table) d.st = { accent: S.table.st.accent, font: S.table.st.font, bold: S.table.st.bold };
     try { localStorage.setItem(DEFAULTS, JSON.stringify(d)); } catch (e) {}
   }
 
-  // 新表格的預設內容：{ rows: [...], info: { company, dept, model, designer, rev } }，存在這台電腦；沒設過 = null
+  // 新表格的預設內容：{ rows: [...], info: { company, dept, model, designer, rev, conf } }，存在這台電腦；沒設過 = null
   function ownTemplate() {
     try { var t = JSON.parse(localStorage.getItem(TEMPLATE)); return t && t.rows && t.rows.length ? t : null; } catch (e) { return null; }
   }
@@ -269,22 +269,22 @@
   function copyRow(r) { var c = blankRow(r.n); KEYS.concat('hex').forEach(function (k) { c[k] = r[k] || ''; }); return c; }
   function saveTemplate() {
     var t = { rows: S.table.rows.map(copyRow), info: {} };
-    if (S.info) ['company', 'dept', 'model', 'designer', 'rev'].forEach(function (k) { t.info[k] = S.info[k] || ''; });
+    if (S.info) ['company', 'dept', 'model', 'designer', 'rev', 'conf'].forEach(function (k) { t.info[k] = S.info[k] || ''; });
     try { localStorage.setItem(TEMPLATE, JSON.stringify(t)); return true; } catch (e) { return false; }
   }
 
   // 型號照檔名，檔名看不出來（還沒存檔）才用預設的；日期一律是今天
   function newInfo() {
     var d = loadDefaults(), t = loadTemplate().info || {}, b = S.base;      // 別的工作區已經有標題欄：照那一份
-    if (b) return { company: b.company, dept: b.dept, model: b.model, designer: b.designer, date: today(), rev: b.rev, st: copyStyle(S.table ? S.table.st : b.st) };
+    if (b) return { company: b.company, dept: b.dept, model: b.model, designer: b.designer, date: today(), rev: b.rev, conf: b.conf || '', st: copyStyle(S.table ? S.table.st : b.st) };
     return { company: t.company || d.company || '', dept: t.dept || d.dept || '', model: modelFromName(S.name) || t.model || '',
-             designer: t.designer || d.designer || '', date: today(), rev: t.rev || '1.0', st: S.table ? copyStyle(S.table.st) : (d.st || {}) };
+             designer: t.designer || d.designer || '', date: today(), rev: t.rev || '1.0', conf: t.conf || d.conf || '', st: S.table ? copyStyle(S.table.st) : (d.st || {}) };
   }
   function artTitle(model) { return (model ? model + ' ' : '') + 'Artwork'; }
   function newArt() {
     var i = S.info || S.base || newInfo();
     return { title: artTitle(i.model), company: i.company, dept: i.dept, model: i.model, designer: i.designer,
-             date: today(), scale: '1:1', rev: i.rev || '1.0', st: copyStyle(i.st || {}) };
+             date: today(), scale: '1:1', rev: i.rev || '1.0', conf: i.conf || '', st: copyStyle(i.st || {}) };
   }
   function copyStyle(st) { return { size: st.size, accent: st.accent, font: st.font, bold: st.bold }; }
 
@@ -341,7 +341,7 @@
       var kind = e[0], k = e[2], row = kind === 'CMF_TABLE|' && rowAt(e[1]);
       // 色塊本來是照顏色名稱帶出來的：名稱改了，跟著換
       if (row && k === 'color' && !hexed[e[1]] && row.hex.toLowerCase() === hexOf(e[3], e[1]).toLowerCase()) row.hex = hexOf(row.color, e[1]);
-      if (kind === 'CMF_ART|' && SHARED.indexOf(k) >= 0) {
+      if ((kind === 'CMF_ART|' || (kind === 'CMF_CONF|' && S.art)) && SHARED.indexOf(k) >= 0) {
         if (S.info) S.info[k] = S.art[k];
         else if (S.base) { S.base[k] = S.art[k]; S.rebase = true; }
       }

@@ -112,6 +112,8 @@ input::placeholder { color: var(--muted); }
 .pair > .btn { flex: 0 0 auto; }
 .pair > .check { margin: 0; }
 .pair > .icon-btn { flex: 0 0 24px; }
+.pair.conf { align-items: center; gap: 8px; }
+.pair.conf > span { flex: none; color: var(--muted); }
 #fontFamily, #dimFontFamily { flex-grow: 2; }
 .check { display: flex; align-items: center; gap: 7px; margin: 7px 0; cursor: pointer; white-space: nowrap; }
 .check input { margin: 0; accent-color: var(--accent); }
