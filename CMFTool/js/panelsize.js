@@ -1,4 +1,4 @@
-/* CMF Tool — 切到表格分頁時面板自動放大（一列攤開成一行），切到其他分頁時縮回原本的大小
+/* CMF Tool — 表格分頁有表格時面板自動放大（一列攤開成一行）；目前的工作區沒有表格、切到其他分頁時縮回原本的大小
  *
  * 用 CEP 的 resizeContent，只有浮動的面板改得了；停靠的面板 Illustrator 不理，就維持原樣（表格用窄的排法）。
  * 放大後自己又拉過寬度：下次放大到那個寬度。進表格分頁之前本來就夠寬：不用放大，離開一樣縮回窄的寬度。
@@ -24,6 +24,15 @@
   // resizeContent 的數值 × k = 面板實際的大小。寬、高分開算：有的 Illustrator 會乘上介面縮放，或只乘其中一邊
   var kx = 1, ky = 1;
   var tab = '', busy = false, again = false, told = false;
+  var big = null;             // 上次套用的是放大還是縮回。沒有換的時候，使用者自己拉的寬度不動它
+  var DOCKED = '面板停靠時不能自動放大，拖出來變成浮動面板就可以';
+
+  // 該放大嗎。還沒讀過文件 = null
+  function wanted() {
+    if (tab !== 'table') return false;
+    var s = App.table && App.table.state();
+    return s && s.loaded ? s.table : null;
+  }
 
   function hostResize(w, h) { try { cep.resizeContent(Math.round(w / kx), Math.round(h / ky)); } catch (e) {} }
 
@@ -73,7 +82,7 @@
     resizeTo(st.width || FIRST, h0, false, function () {
       if (window.innerWidth < w0 + 6 && !told) {   // 說一次就好
         told = true;
-        App.setStatus('面板停靠時不能自動放大，拖出來變成浮動面板就可以');
+        App.setStatus(DOCKED);
       }
       done();
     });
@@ -85,7 +94,8 @@
     if (o.w1 > o.w0 + 6 && w >= WIDE && Math.abs(w - o.w1) > 6) st.width = w;      // 放大之後自己拉過
     st.base = { w: o.w0, h: Math.abs(h - o.h1) > 6 ? h : o.h0 };
     save();
-    if (o.w1 <= o.w0 + 6 || w <= o.w0 + 6) { cb(); return; }                      // 沒放大過、或已經自己拉窄了
+    // 只看現在的寬度，不看 o.w1：Illustrator 忙的時候放大會慢一步，那時記到的還是窄的
+    if (w <= o.w0 + 6) { cb(); return; }
     resizeTo(st.base.w, st.base.h, true, cb);
   }
 
@@ -93,7 +103,10 @@
   function apply() {
     if (busy) { again = true; return; }
     if (window.innerWidth < 100) return;           // 面板收合成圖示
-    var job = tab === 'table' ? (st.on ? null : grow) : (st.on || window.innerWidth >= WIDE ? shrink : null);
+    var want = wanted();
+    if (want === null) return;                     // 讀好之後（'parts'）再決定
+    big = want;
+    var job = want ? (st.on ? null : grow) : (st.on || window.innerWidth >= WIDE ? shrink : null);
     if (!job) return;
     busy = true;
     job(function () {
@@ -103,6 +116,12 @@
   }
 
   App.on('tab', function (name) { tab = name; apply(); });
+  // 換工作區、建立或刪掉表格
+  App.on('parts', function () { var w = wanted(); if (tab === 'table' && w !== null && w !== big) apply(); });
+  window.addEventListener('resize', function () {
+    var s = document.getElementById('status');
+    if (told && s && s.textContent === DOCKED && window.innerWidth >= WIDE) App.setStatus('就緒');
+  });
 
   // 剛載入：等面板的大小定下來。停在表格分頁時，寬的 = 之前放大的（沒有記錄就縮回預設寬度），窄的 = 重新放大
   setTimeout(function () {

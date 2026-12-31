@@ -243,20 +243,17 @@
     call(fn, readStyle(), function (r) { App.setStatus(r.msg, !r.ok); });
   }
 
-  // 「改了就馬上套用到選取的尺寸」：停手一下才套用；沒有選取尺寸時不提示
+  // 「改了就馬上套用到全部」：停手一下才套用
   var applyTimer = null;
   function scheduleApply() {
     if (!$('dimAutoApply').checked || !cep) return;
     clearTimeout(applyTimer);
-    applyTimer = setTimeout(function () {
-      if (!(ratioOf($('dimRatio').value) > 0)) return;
-      call('dimRestyle', readStyle(), function (r) { if (r.ok) App.setStatus(r.msg); });
-    }, 600);
+    applyTimer = setTimeout(function () { restyle('dimSync'); }, 600);
   }
 
   /* ---------- 吸取樣式 ---------- */
   // 選一個尺寸按「吸取樣式」：面板的樣式改成這個尺寸記錄的樣式（「套用到選取」寫進去的那一份），
-  // 之後新增的尺寸、按「套用到全部」就跟它一樣。只改面板，不會觸發「改了就馬上套用到選取的尺寸」。
+  // 之後新增的尺寸、按「套用到全部」就跟它一樣。只改面板，不會觸發「改了就馬上套用到全部」。
   // 記錄裡沒有的項目（舊版的尺寸）或不認得的值，用 host.jsx 遇到時的做法，才會跟這個尺寸重新產生時一樣
   var PICK_DEFAULT = { textColor: '#000000', fontName: '', textAlign: 'aligned', textPos: 'above', textBg: 'none',
     textBgColor: '#ffffff', lineColor: '#000000', endStyle: 'arrow', arrowPos: 'auto', extLine: 'same', unit: 'doc',
@@ -679,7 +676,7 @@
   }
 
   FIELDS.forEach(function (id) {
-    var isStyle = STYLE.indexOf(id) >= 0 || id === 'dimOffset';   // 距離也自動套用到選取的尺寸
+    var isStyle = STYLE.indexOf(id) >= 0 || id === 'dimOffset';   // 距離也自動套用
     // 只有標圓（或矩形）用得到的設定：示範框切過去，才看得到改了什麼
     var only = $(id).closest('.only-circle') ? 'circle' : $(id).closest('.only-rect') ? 'rect' : '';
     var handler = function () {
@@ -716,7 +713,7 @@
     'dimAutoBase'];
 
   // 「恢復建議比例」：線寬、端點、間距、引線、距離改回跟文字大小相配的，其他不動。
-  // 跟改其他樣式一樣：存起來，勾了「改了就馬上套用到選取的尺寸」就套用到選取的尺寸
+  // 跟改其他樣式一樣：存起來，勾了「改了就馬上套用到全部」就套用到全部
   $('btnDimReset').addEventListener('click', function () {
     box.fit();
     changed();

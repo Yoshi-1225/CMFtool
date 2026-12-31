@@ -2074,12 +2074,14 @@ $.global.CMF = (function () {
         } catch (e) { return res(false, e.message); }
     }
 
-    function rebuildDims(d, gs, styleStr) {
-        var r = { made: [], failed: 0, why: "" };
+    // wasSel：gs 裡哪幾個原本選著，重建後的放在 sel
+    function rebuildDims(d, gs, styleStr, wasSel) {
+        var r = { made: [], sel: [], failed: 0, why: "" };
         for (var i = 0; i < gs.length; i++) {
             var ng = null;
             try { ng = rebuildDim(d, gs[i], styleStr, true); } catch (e) { if (!r.why) r.why = e.message; }
             if (ng) r.made.push(ng); else r.failed++;
+            if (ng && wasSel && wasSel[i]) r.sel.push(ng);
         }
         return r;
     }
@@ -2091,7 +2093,14 @@ $.global.CMF = (function () {
             if (all.length === 0) return res(true, "沒有尺寸" + pageNote(d));
             var on = onArtboards(d, all);
             if (!on.inside.length) return res(true, "尺寸都在工作區外面，沒有同步（要改它們，選取後按「套用到選取」）");
-            var r = rebuildDims(d, on.inside, styleStr);
+            // 原本選著的尺寸重建後還是選著
+            var picked = selectedDims(d), others = picked.length ? measuredItems(d) : [], was = [];
+            for (var i = 0; i < on.inside.length; i++) {
+                was[i] = false;
+                for (var j = 0; j < picked.length; j++) if (picked[j] === on.inside[i]) was[i] = true;
+            }
+            var r = rebuildDims(d, on.inside, styleStr, was);
+            if (r.sel.length) d.selection = others.concat(r.sel);
             return res(r.made.length > 0, "已同步 " + r.made.length + " 個尺寸的樣式" + pageNote(d) + failNote(r) + outsideNote(on.outside));
         } catch (e) { return res(false, e.message); }
     }

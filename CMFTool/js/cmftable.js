@@ -362,6 +362,7 @@
       var other = r.doc !== S.doc || r.artAb !== S.artAb;
       if (other) S.open = 0;
       S.doc = r.doc;
+      S.loaded = true;
       S.name = r.name || '';
       S.nums = r.nums || [];
       S.table = r.table || null;
@@ -1064,7 +1065,7 @@
       var at = {}, rows = shown();
       S.nums.forEach(function (x) { at[x.num] = x.count; });
       rows = rows.map(function (r) { return { n: r.n, name: r.name, hex: r.hex, count: at[r.n] || 0 }; });
-      return { doc: S.doc, table: !!S.table, rows: rows, gaps: rows.some(function (r, i) { return r.n !== i + 1; }) };
+      return { loaded: !!S.loaded, doc: S.doc, table: !!S.table, rows: rows, gaps: rows.some(function (r, i) { return r.n !== i + 1; }) };
     },
     move: function (i, to) { if (moveTo(i, to)) commit(MOVED); },
     // 空號補起來
