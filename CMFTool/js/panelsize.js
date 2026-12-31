@@ -2,7 +2,7 @@
  *
  * 用 CEP 的 resizeContent，只有浮動的面板改得了；停靠的面板 Illustrator 不理，就維持原樣（表格用窄的排法）。
  * 放大後自己又拉過寬度：下次放大到那個寬度。進表格分頁之前本來就夠寬：不用放大，離開一樣縮回窄的寬度。
- * 點面板外面（回去做圖）時先縮起來，再點面板裡面就展開。
+ * 點面板外面（回去做圖）時先縮起來，再點零件清單就展開。
  * 放大前的大小存起來，重新載入外掛、重開 Illustrator 之後離開表格分頁一樣縮得回去。 */
 (function () {
   'use strict';
@@ -118,7 +118,7 @@
     });
   }
 
-  App.on('tab', function (name) { tab = name; folded = false; apply(); });
+  App.on('tab', function (name) { if (name !== tab) folded = false; tab = name; apply(); });
   // 換工作區、建立或刪掉表格
   App.on('parts', function () { var w = wanted(); if (tab === 'table' && w !== null && w !== big) apply(); });
   window.addEventListener('resize', function () {
@@ -126,7 +126,7 @@
     if (told && s && s.textContent === DOCKED && window.innerWidth >= WIDE) App.setStatus('就緒');
   });
 
-  /* ---------- 點外面縮起來，點裡面展開 ---------- */
+  /* ---------- 點外面縮起來，點零件清單展開 ---------- */
   // 面板失去焦點、滑鼠也在外面 = 點了外面。用滴管吸色時本來就要點外面，不算
   var inside = false, swallow = false;
   function fold() {
@@ -145,7 +145,7 @@
   // 焦點早就不在面板（例如剛吸完色），滑鼠經過又離開、沒有點：一樣縮起來
   document.documentElement.addEventListener('mouseleave', function () { inside = false; setTimeout(function () { if (!inside) fold(); }, 300); });
 
-  // 縮著的時候點零件清單只展開：展開後格子的位置不一樣，照原本的點下去會點錯。其他按鈕、欄位照常，順便展開
+  // 縮著的時候點零件清單只展開：展開後格子的位置不一樣，照原本的點下去會點錯。其他按鈕、欄位照常用，不展開
   ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(function (type) {
     window.addEventListener(type, function (e) {
       if (/down$/.test(type)) {
@@ -155,8 +155,6 @@
       // pointer 事件不能 preventDefault：後面的 mousedown、mouseup 會跟著不見
       if (swallow) { if (!/^pointer/.test(type)) e.preventDefault(); e.stopPropagation(); }
       if (type === 'mouseup' && swallow) setTimeout(function () { swallow = false; unfold(); }, 0);
-      // 選單、選色視窗開著時改大小會關掉或跑位
-      if (type === 'click' && !swallow && !(e.target.closest && e.target.closest('select, input[type=color]'))) unfold();
     }, true);
   });
 
