@@ -118,19 +118,6 @@
   function diaSym() { return DIA_SYMS[$('dimDiaSym').value] || DIA; }
 
   /* ---------- 選取的物件 ---------- */
-  function renderInfo() {
-    var el = $('dimSel'), text = '';
-    if (info && !info.doc) text = '沒有開啟的文件';
-    else if (info && !info.sel) text = '請選取物件';
-    else if (info) {
-      var u = unitOf(), r = ratioOf($('dimRatio').value) || 1, dec = decimals();
-      text = info.sel + ' 個物件 · ' + fmt(info.w * r / u[1], dec) + ' × ' + fmt(info.h * r / u[1], dec) + ' ' + u[0];
-    }
-    el.textContent = text;
-    el.title = info && info.sel ? '選取的物件合起來的寬 × 高（依下面的單位和比例）' : '';
-    renderAuto();
-  }
-
   // 依物件大小自動調整：目前選取的物件會用幾倍的樣式（跟 host.jsx 的 autoFactor 一樣）
   var AUTO_MIN = 0.5, AUTO_MAX = 50;
   function renderAuto() {
@@ -153,7 +140,7 @@
     call('dimInfo', { visible: $('dimVisible').checked }, function (r) {
       loading = false;
       info = r && r.ok ? r : null;
-      renderInfo();
+      renderAuto();
       if ($('dimUnit').value === 'doc') renderFigure();   // 文件單位
       if (again) { again = false; refresh(); }
     });
@@ -687,7 +674,7 @@
     opts[1].text = '4\u00D7' + sym + '3';
     opts[2].text = '4-' + sym + '3';
     save();
-    renderInfo();
+    renderAuto();
     renderFigure();
   }
 
@@ -719,7 +706,6 @@
   App.on('pickedDim', applyPicked);   // 在標註分頁按「吸取樣式」、選的是尺寸
   $('btnDimSelectAll').addEventListener('click', function () { call('dimSelectAll', null, function (r) { App.setStatus(r.msg, !r.ok); }); });
   $('btnDimToggle').addEventListener('click', function () { call('dimToggle', null, function (r) { App.setStatus(r.msg, !r.ok); }); });
-  $('btnDimRefresh').addEventListener('click', refresh);
 
   // 在 Illustrator 裡換了選取之後，滑鼠移回面板時更新
   App.on('tab', function (name) { if (name === 'dim') refresh(); });

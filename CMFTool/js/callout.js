@@ -423,15 +423,17 @@
   function partAt(n) { return parts().rows.filter(function (r) { return r.n === n; })[0] || null; }
   function partLabel(r) { return r.n + (r.name ? " " + r.name : ""); }
 
-  function refreshTable() {
-    if (!cep) return;
+  // o.peek：使用者還在畫布上（見 js/cmftable.js 的 load）
+  function refreshTable(o) {
+    var peek = !!(o && o.peek);
+    if (!cep || !App.table) return;       // js/cmftable.js 還沒載入：它載入好會再叫一次
     if (refreshing) { refreshAgain = true; return; }
     refreshing = true;
     run("CMF.listNumbers()", function (r) {
       var info = App.excel ? App.excel.cmfInfo() : Promise.resolve(null);
-      Promise.all([info, App.table.load()]).then(function (res) {
+      Promise.all([info, App.table.load(peek)]).then(function (res) {
         var keys = {};
-        ((r && r.items) || []).forEach(function (it) { keys[it.num] = it.key; });
+        ((r && r.page) || []).forEach(function (it) { keys[it.num] = it.key; });
         xl = res[0] && !parts().table ? { list: res[0], keys: keys } : null;
         renderParts();
         if (App.excel) App.excel.numbersChanged(r);
@@ -488,6 +490,7 @@
   }
 
   function renderParts() {
+    if (App.dragging) return;             // 放開後補畫
     var st = parts(), box = $("numTable"), active = document.activeElement;
     renderMeta(st);
     renderAddButton();
@@ -537,7 +540,7 @@
     }
     row.addEventListener("click", function () {
       if (adding) { target = { n: r.n, once: false }; renderParts(); setStatus(addTip()); }
-      else if (r.count) callHost("selectNumber", { num: r.n, center: true });
+      else if (r.count) callHost("selectNumber", { num: r.n, center: true, page: App.table.page() });
       else startAdd(r.n);
     });
     return row;
@@ -600,7 +603,7 @@
     sel.title = key || "選擇對應的物件";
     sel.addEventListener("click", function (e) { e.stopPropagation(); });
     sel.addEventListener("change", function () {
-      callHost("setLink", { num: r.n, key: sel.value }, function () {
+      callHost("setLink", { num: r.n, key: sel.value, page: App.table.page() }, function () {
         sel.blur();
         setTimeout(refreshTable, 0);
       });
@@ -644,7 +647,8 @@
   // 畫好一條：記下來，換下一個。回傳還要不要繼續
   function advance(r) {
     var was = target, n = r.next - 1;
-    App.table.added(n);
+    if (r.elsewhere) was = null;
+    else App.table.added(n);
     if (was && was.once) return false;
     target = nextTarget(n);
     renderParts();
@@ -665,7 +669,7 @@
   function finishLine() {
     if (!adding || finishing) return;
     finishing = true;
-    run("CMF.finishFree(" + q(addSettings()) + ")", function (r) {
+    run("CMF.finishFree(" + q(addSettings()) + "," + App.table.page() + ")", function (r) {
       finishing = false;
       if (!adding) return;
       if (!r.ok || !r.next) { stopAdd(false); return; }
@@ -675,6 +679,13 @@
   }
 
   function afterLine(r) {
+    // 畫到別的工作區去了：編號是那一頁的，清單換到那一頁再接著標
+    if (r.page !== undefined && r.page !== App.table.page() && !r.elsewhere) {
+      if (target && target.once) { setStatus(r.msg); stopAdd(false, true); return; }
+      r.elsewhere = true;
+      App.table.load().then(function () { if (adding) afterLine(r); });
+      return;
+    }
     var go = advance(r);
     if (go === false) setStatus(r.msg);
     if (!go) stopAdd(false, true);
@@ -693,7 +704,7 @@
       target = n ? { n: n, once: !!once } : nextTarget();
       callHost("beginAdd", null, function (r) {
         if (!r.ok) return;
-        adding = true;
+        adding = App.adding = true;
         idleSince = Date.now();
         keys = true;                      // 開好之前先不顯示按鈕，免得閃一下
         updateFinishButton();
@@ -715,10 +726,10 @@
   function stopAdd(keepTool, quiet) {
     clearInterval(pollTimer);
     pollTimer = null;
-    adding = false;
+    adding = App.adding = false;
     App.endKeys.stop();
     updateFinishButton();
-    run("CMF.endAdd(" + (keepTool ? "true" : "false") + "," + q(addSettings()) + ")", function (r) {
+    run("CMF.endAdd(" + (keepTool ? "true" : "false") + "," + q(addSettings()) + "," + App.table.page() + ")", function (r) {
       if (!quiet) setStatus(r.msg, !r.ok);
       afterAdded();
     }, true);
@@ -731,7 +742,7 @@
   function poll() {
     if (polling || !adding) return;
     polling = true;
-    run("CMF.pollAdd(" + q(addSettings()) + ")", function (r) {
+    run("CMF.pollAdd(" + q(addSettings()) + "," + App.table.page() + ")", function (r) {
       polling = false;
       if (!adding || !r) return;
       if (r.state === "drawing") { idleSince = Date.now(); return; }
@@ -753,8 +764,11 @@
   function scheduleSync() {
     if (!$("autoSync").checked || !cep) return;
     clearTimeout(syncTimer);
-    syncTimer = setTimeout(function () { callHost("syncAll", readSettings()); }, 700);
+    syncTimer = setTimeout(function () { syncAll(); }, 700);
   }
+
+  function pageHost(fn, cb) { run("CMF." + fn + "(" + q(readSettings()) + "," + App.table.page() + ")", cb); }
+  function syncAll() { pageHost("syncAll"); }
 
   // ---------- 吸取樣式 ----------
   // 選一個標註按「吸取樣式」：面板的樣式改成這個標註記錄的樣式，之後新增的標註、按「套用到全部」就跟它一樣。
@@ -811,7 +825,7 @@
   });
 
   $("btnRenumber").addEventListener("click", function () {
-    App.table.flush().then(function () { callHost("renumber", readSettings(), refreshTable); });
+    App.table.flush().then(function () { pageHost("renumber", refreshTable); });
   });
   $("btnGaps").addEventListener("click", function () { App.table.compact(); });
   $("btnRefresh").addEventListener("click", refreshTable);
@@ -819,12 +833,12 @@
     App.table.showExcel(false);
     App.showTab("table");
   });
-  $("btnSync").addEventListener("click", function () { callHost("syncAll", readSettings()); });
+  $("btnSync").addEventListener("click", syncAll);
   $("btnRestyle").addEventListener("click", function () { callHost("restyle", readSettings()); });
   $("btnRelayout").addEventListener("click", function () { callHost("relayout"); });
   $("btnPickStyle").addEventListener("click", pickStyle);
   App.on("pickedCallout", applyPicked);   // 在尺寸分頁按「吸取樣式」、選的是標註
-  $("btnSelectAll").addEventListener("click", function () { callHost("selectAll"); });
+  $("btnSelectAll").addEventListener("click", function () { run("CMF.selectAll(" + App.table.page() + ")"); });
   $("btnToggle").addEventListener("click", function () { callHost("toggleLayer"); });
   // 滑鼠移回面板或切換文件時，更新編號表（使用者可能在畫布上刪除或複製了標註）
   var lastEnter = 0;
@@ -840,6 +854,7 @@
     try { cep.addEventListener("documentAfterActivate", refreshTable); } catch (e) {}
   }
   App.on("theme", renderPreview);
+  App.on("dropped", renderParts);
   App.on("parts", renderParts);        // 表格分頁改了零件清單
   App.on("tab", function (name) { if (name === "callout") refreshTable(); });
   App.on("numbers", refreshTable);   // Excel 連動頁改了 CMF 清單或自動對應之後

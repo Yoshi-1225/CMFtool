@@ -66,7 +66,6 @@
         var on = t.getAttribute('data-tab') === name;
         t.classList.toggle('is-active', on);
         t.setAttribute('aria-selected', on ? 'true' : 'false');
-        if (on) $('tabName').textContent = t.getAttribute('aria-label');
       });
       Array.prototype.forEach.call(document.querySelectorAll('.page'), function (p) {
         p.hidden = p.id !== 'page-' + name;
@@ -154,7 +153,9 @@
       return el.getAttribute('data-tip') || '';
     }
     function hide() { clearTimeout(timer); tip.hidden = true; }
+    App.on('dragging', hide);
     function show(el, t) {
+      if (App.dragging) return;
       if (!document.body.contains(el)) return;
       var i = t.indexOf('\uFF1A');
       tip.innerHTML = '';

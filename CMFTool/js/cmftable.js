@@ -275,17 +275,45 @@
 
   // 型號照檔名，檔名看不出來（還沒存檔）才用預設的；日期一律是今天
   function newInfo() {
-    var d = loadDefaults(), t = loadTemplate().info || {};
+    var d = loadDefaults(), t = loadTemplate().info || {}, b = S.base;      // 別的工作區已經有標題欄：照那一份
+    if (b) return { company: b.company, dept: b.dept, model: b.model, designer: b.designer, date: today(), rev: b.rev, st: copyStyle(S.table ? S.table.st : b.st) };
     return { company: t.company || d.company || '', dept: t.dept || d.dept || '', model: modelFromName(S.name) || t.model || '',
              designer: t.designer || d.designer || '', date: today(), rev: t.rev || '1.0', st: S.table ? copyStyle(S.table.st) : (d.st || {}) };
   }
   function artTitle(model) { return (model ? model + ' ' : '') + 'Artwork'; }
   function newArt() {
-    var i = S.info || newInfo();
+    var i = S.info || S.base || newInfo();
     return { title: artTitle(i.model), company: i.company, dept: i.dept, model: i.model, designer: i.designer,
              date: today(), scale: '1:1', rev: i.rev || '1.0', st: copyStyle(i.st || {}) };
   }
   function copyStyle(st) { return { size: st.size, accent: st.accent, font: st.font, bold: st.bold }; }
+
+  // 下一版：最後一段數字加一（1.0 → 1.1、R09 → R10），字母換下一個（A → B）。看不懂 = ''
+  function nextRev(rev) {
+    var m = /(\d+)(?!.*\d)/.exec(rev), n;
+    if (m) {
+      n = String(Number(m[1]) + 1);
+      while (n.length < m[1].length) n = '0' + n;
+      return rev.slice(0, m.index) + n + rev.slice(m.index + m[1].length);
+    }
+    m = /(^|[^A-Za-z])([A-Ya-y])$/.exec(rev);
+    return m ? rev.slice(0, -1) + String.fromCharCode(m[2].charCodeAt(0) + 1) : '';
+  }
+  // 進版：o = S.info 或 S.art。工作區改名在 jsx/table.jsx 的 nameArtboard
+  function bumpRev(o) {
+    if (!o) return;
+    var was = trim(o.rev), next = nextRev(was);
+    if (!next) {
+      next = '版次看不出下一版是什麼，請直接改';
+      if (S.dirty) commit(next); else App.setStatus(next, true);
+      return;
+    }
+    o.rev = next;
+    o.date = today();
+    touch();
+    render();
+    commit('版次 ' + was + ' → ' + next);
+  }
 
   /* ==================== 讀、寫 Illustrator ==================== */
 
@@ -294,11 +322,15 @@
     var a = document.activeElement;
     return App.typing() && ($('tblView').contains(a) || $('numTable').contains(a));
   }
-  // 正在選色：選色視窗開著時重畫清單，視窗會被關掉
+  // 正在選色：選色視窗開著時重畫清單，視窗會被關掉。選好（change）就算結束；取消沒有通知，一分鐘沒動也算
+  var colorAt = 0;
   function coloring() {
     var a = document.activeElement;
-    return !!a && a.type === 'color' && $('tblView').contains(a);
+    return !!a && a.type === 'color' && $('tblView').contains(a) && Date.now() - colorAt < 60000;
   }
+  ['click', 'input', 'change'].forEach(function (t) {
+    $('tblView').addEventListener(t, function (e) { if (e.target.type === 'color') colorAt = t === 'change' ? 0 : Date.now(); }, true);
+  });
 
   // 在畫布上直接改過的地方（jsx/table.jsx 的 harvest 已經放進 table、info、art）：補上連帶要改的，回傳狀態列的字
   function fromCanvas(edits) {
@@ -309,34 +341,45 @@
       var kind = e[0], k = e[2], row = kind === 'CMF_TABLE|' && rowAt(e[1]);
       // 色塊本來是照顏色名稱帶出來的：名稱改了，跟著換
       if (row && k === 'color' && !hexed[e[1]] && row.hex.toLowerCase() === hexOf(e[3], e[1]).toLowerCase()) row.hex = hexOf(row.color, e[1]);
-      if (kind === 'CMF_ART|' && S.info && SHARED.indexOf(k) >= 0) S.info[k] = S.art[k];
+      if (kind === 'CMF_ART|' && SHARED.indexOf(k) >= 0) {
+        if (S.info) S.info[k] = S.art[k];
+        else if (S.base) { S.base[k] = S.art[k]; S.rebase = true; }
+      }
     });
     return '已讀回在工作區上改的 ' + edits.length + ' 格';
   }
 
+  // peek：使用者還在畫布上，只更新面板，等滑鼠回來再寫（寫會重畫表格，選取的色塊、正在打的字會不見）
   var loading = null;
-  function load() {
+  function load(peek) {
     if (loading) return loading;
-    if (S.dirty || S.saving || App.picking) return Promise.resolve();
+    if (S.dirty || S.saving || App.picking || App.dragging) return Promise.resolve();
     loading = host('read').then(function (r) {
       loading = null;
+      if (App.dragging) { S.missed = true; return; }
       if (S.dirty || S.saving) return;            // 讀的時候又改了：等寫完再讀
       if (!r.ok) { if (cep) App.setStatus(r.msg, true); return; }
-      var other = r.doc !== S.doc;
+      var other = r.doc !== S.doc || r.artAb !== S.artAb;
       if (other) S.open = 0;
       S.doc = r.doc;
       S.name = r.name || '';
       S.nums = r.nums || [];
       S.table = r.table || null;
       S.info = r.info || null;
-      S.art = r.art || null;                       // 目前這個工作區的印刷標題欄
+      S.art = r.art || null;                       // 印刷標題欄
+      S.base = r.base || null;                     // 這一頁沒有標題欄時，印刷標題欄跟著哪一頁的
+      S.baseAb = r.baseAb;
+      S.baseName = r.baseName || '';
+      S.rebase = false;                            // base 也改了，要一起寫
+      S.pages = r.pages || 1;
       S.artAb = r.artAb;
       S.artName = r.artName || '';
       S.moved = {};
       S.drops = [];
       var drawn = fromCanvas(r.edits);
       if (other || !(editing() || coloring())) render(); else S.stale = true;
-      if (drawn) { S.dirty = true; return commit(drawn); }
+      S.sig = r.sig;
+      if (drawn && peek !== true) { S.dirty = true; return commit(drawn); }
     });
     return loading;
   }
@@ -377,7 +420,7 @@
     App.emit('parts');
     S.nums.forEach(function (x) { delete x.from; });
     saveDefaults();
-    return host('save', { doc: S.doc, table: S.table, info: S.info, art: S.art, artAb: S.artAb, moves: moves, drops: drops }).then(function (r) {
+    return host('save', { doc: S.doc, table: S.table, info: S.info, art: S.art, base: S.rebase ? S.base : null, baseAb: S.baseAb, artAb: S.artAb, moves: moves, drops: drops }).then(function (r) {
       S.saving = false;
       if (!r.ok) {
         S.again = false;
@@ -392,7 +435,7 @@
           return;
         }
       } else {
-        App.setStatus(msg || (r.changed ? '表格已更新' : '就緒'));
+        App.setStatus((msg || (r.changed ? '表格已更新' : '就緒')) + (r.named ? '，工作區改名為「' + r.named + '」' : ''));
       }
       if (S.again && !r.other) { var m = S.again; S.again = false; return commit(m === true ? '' : m); }
       if (S.dirty) return;
@@ -422,13 +465,18 @@
     S.stale = false;
     App.emit('parts');
     hideSuggest();
+    Array.prototype.forEach.call(document.querySelectorAll('.page-tag'), function (e) {
+      e.hidden = !S.doc || !(S.pages > 1);
+      e.textContent = S.artName;
+      e.title = '工作區「' + S.artName + '」：每個工作區有自己的零件和編號，點別的工作區就換過去';
+    });
     $('tblEmpty').hidden = !!S.table;
     $('tblBody').hidden = !S.table;
     renderTemplate();
     var tpl = loadTemplate();
     $('btnTblNew').disabled = $('btnTblBlank').disabled = $('btnTblImport').disabled = !S.doc;
     $('tblEmptyHint').textContent = !S.doc ? '請先開啟 Illustrator 文件'
-      : '會先填好預設的 ' + tpl.rows.length + ' 列和標題欄，再改成這個案子的。資料存在 .ai 裡，不需要 Excel';
+      : (S.pages > 1 ? '工作區「' + S.artName + '」還沒有表格。' : '') + '會先填好預設的 ' + tpl.rows.length + ' 列和標題欄，再改成這個案子的。資料存在 .ai 裡，不需要 Excel';
     renderArt();
     if (!S.table) return;
     setValue($('tblTitle'), S.table.title);
@@ -447,8 +495,9 @@
     $('tblArtFields').hidden = !S.art;
     $('btnTblArtAdd').hidden = !!S.art;
     $('btnTblArtAdd').textContent = '加到工作區「' + S.artName + '」';
-    $('tblArtOwn').hidden = !!S.info;
-    $('tblArtNote').hidden = !S.info;
+    $('tblArtOwn').hidden = !!(S.info || S.base);
+    $('tblArtNote').hidden = !(S.info || S.base);
+    $('tblArtNote').textContent = '公司、部門、型號、設計師跟' + (S.info ? '' : '工作區「' + S.baseName + '」的') + '標題欄一樣，改那邊就會一起換。';
     $('tblArtWhere').textContent = S.art ? '工作區「' + S.artName + '」' : '';
     if (S.art) ART.forEach(function (k) { setValue($('tblArt_' + k), S.art[k]); });
   }
@@ -934,6 +983,8 @@
     commitSoon();
   });
 
+  $('btnTblRev').addEventListener('click', function () { bumpRev(S.info); });
+  $('btnTblArtRev').addEventListener('click', function () { bumpRev(S.art); });
   $('tblTitle').addEventListener('input', function () { S.table.title = $('tblTitle').value; touch(); });
   INFO.forEach(function (k) {
     var input = $('tblInfo_' + k);
@@ -1009,7 +1060,9 @@
 
   /* ---------- 給其他分頁用 ---------- */
   App.table = {
-    load: load,
+    load: function (peek) { return load(peek === true); },
+    page: function () { return S.artAb === undefined ? null : S.artAb; },      // 面板現在顯示的工作區
+    pageName: function () { return S.pages > 1 ? S.artName : ''; },
     // 目前的零件清單：table = 有沒有 CMF 表；rows：[{ n, name, hex, count: 有幾個標註 }]；gaps = 中間有空號
     state: function () {
       var at = {}, rows = shown();
@@ -1044,11 +1097,24 @@
     tools: { parseTsv: parseTsv, rowsFrom: rowsFrom, headerMap: headerMap }
   };
 
+  App.on('dropped', function () { if (S.missed) { S.missed = false; load(); } });
   App.on('fonts', fillFonts);
   App.on('tab', function (name) { if (name === 'table') load(); });
-  App.on('scaled', load);
+  App.on('scaled', function () { load(); });
   var auto = App.whenIdle(function () { if (!$('page-table').hidden) load(); });
   document.documentElement.addEventListener('mouseenter', auto);
+  // 點了別的工作區、直接在成品上改了表格：Illustrator 沒有通知，每秒看一次
+  var looking = false;
+  if (cep) setInterval(function () {
+    if (looking || !(S.pages > 1 || S.table || S.info || S.art) || document.hidden || App.typing() || App.adding || App.dragging || App.picking || S.dirty || S.saving || loading) return;
+    if ($('page-table').hidden && $('page-callout').hidden) return;
+    looking = true;
+    host('page').then(function (r) {
+      looking = false;
+      if (r.ok && r.doc && r.doc === S.doc && (r.ab !== S.artAb || r.name !== S.artName || r.sig !== S.sig)) App.emit('numbers', { peek: true });
+    });
+  }, 1000);
   if (cep) { try { cep.addEventListener('documentAfterActivate', function () { load(); }); } catch (e) {} }
   load();
+  App.emit('numbers');
 })();

@@ -325,6 +325,8 @@
   function loadContext() {
     return Promise.all([host('es_context'), host('es_refs')]).then(function (r) {
       var ctx = r[0], all = r[1];
+      // 入口平常不顯示，文件裡已經有綁定 Excel 的文字、表格時才出現
+      $('btnXlOpen').hidden = !(ctx.doc && (all.refs.length || all.tables.length));
       if (!ctx.doc) {
         if (state.docKey || state.excelPath) {
           state.docKey = null;

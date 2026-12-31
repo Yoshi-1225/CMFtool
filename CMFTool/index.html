@@ -15,7 +15,6 @@
     <button class="tab" data-tab="table" role="tab" title="表格" aria-label="表格"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2.5"/><path d="M3 8.5h14M3 12.3h14M8 8.5V16"/></svg></button>
     <button class="tab" data-tab="scale" role="tab" title="縮放" aria-label="縮放"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="10.5" width="6.5" height="6.5" rx="1.5"/><path d="M9 11 16.5 3.5M12 3.5h4.5V8"/></svg></button>
   </div>
-  <span class="tab-name" id="tabName"></span>
   <!-- 有新版本時才出現（js/update.js） -->
   <button class="update" id="btnUpdateApp" hidden>更新</button>
   <button class="icon-btn reload" id="btnReload" title="重新載入外掛：順便檢查有沒有新版本，不用重開 Illustrator（設定都會保留）" aria-label="重新載入外掛">
@@ -31,6 +30,7 @@
   <div class="sect">
     <div class="sect-head">
       <span class="sect-title">零件</span>
+      <span class="page-tag" hidden></span>
       <span class="sect-meta" id="tableInfo"></span>
       <button class="link" id="btnLinkExcel" hidden title="建立 CMF 表：有零件名稱、材質⋯的表格，標註的編號就是表格的列">建立 CMF 表</button>
       <button class="link" id="btnGaps" hidden title="編號中間有空號：後面的往前補，變成連續的">補齊空號</button>
@@ -184,13 +184,6 @@
 <!-- ==================== 尺寸 ==================== -->
 <section class="page" id="page-dim" role="tabpanel" hidden>
 
-  <div class="sect-head">
-    <span class="sect-title">選取</span>
-    <span class="sect-meta" id="dimSel"></span>
-    <button class="icon-btn" id="btnDimRefresh" title="重新讀取選取的物件">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5"/></svg>
-    </button>
-  </div>
   <!-- 標尺寸：上面一列選要標的類型（可以多選）、按「標尺寸」；寬高標在哪一邊用下面示範框裡矩形四邊的圓點選（可以多選），
        示範框照選好的邊畫。版面參考 Specees -->
   <div class="dim-bar">
@@ -480,6 +473,7 @@
     <input type="text" id="tblTitle" class="title-field" aria-label="表格標題" title="表格標題" placeholder="標題" spellcheck="false" autocomplete="off">
     <div class="sect-head">
       <span class="sect-title">零件</span>
+      <span class="page-tag" hidden></span>
       <span class="sect-meta" id="tblMeta"></span>
       <button class="icon-btn" id="btnTblImport2" title="從 Excel 檔帶入：序號一樣的列會換成 Excel 的內容。也可以在 Excel 複製整張表，點任何一格貼上" aria-label="從 Excel 檔帶入"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7M5.2 6.9 8 9.7l2.8-2.8M2.8 10.5v1.7c0 .7.6 1.3 1.3 1.3h7.8c.7 0 1.3-.6 1.3-1.3v-1.7"/></svg></button>
       <button class="icon-btn" id="btnTblSelect" title="選取表格：在工作區選取表格並移過去" aria-label="選取表格"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="4.2"/><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3"/></svg></button>
@@ -497,7 +491,8 @@
         <div class="row"><label for="tblInfo_designer">設計師</label><input type="text" id="tblInfo_designer" spellcheck="false" autocomplete="off"></div>
         <div class="row"><label for="tblInfo_date">日期</label>
           <div class="pair"><input type="text" id="tblInfo_date" spellcheck="false" autocomplete="off"><button class="btn slim" id="btnTblToday">今天</button></div></div>
-        <div class="row"><label for="tblInfo_rev">版次</label><input type="text" id="tblInfo_rev" title="REV" spellcheck="false" autocomplete="off"></div>
+        <div class="row"><label for="tblInfo_rev">版次</label>
+          <div class="pair"><input type="text" id="tblInfo_rev" title="REV" spellcheck="false" autocomplete="off"><button class="btn slim" id="btnTblRev" title="版次加一（1.0 → 1.1、A → B），日期換成今天，工作區名稱改成「名稱_版次_日期」">進版</button></div></div>
       </div>
     </details>
 
@@ -530,11 +525,11 @@
       <div class="row"><label for="tblArt_date">日期</label>
         <div class="pair"><input type="text" id="tblArt_date" spellcheck="false" autocomplete="off"><button class="btn slim" id="btnTblArtToday">今天</button></div></div>
       <div class="row"><label for="tblArt_scale">比例／版次</label>
-        <div class="pair"><input type="text" id="tblArt_scale" title="Scale" spellcheck="false" autocomplete="off"><input type="text" id="tblArt_rev" title="REV" aria-label="版次" spellcheck="false" autocomplete="off"></div></div>
+        <div class="pair"><input type="text" id="tblArt_scale" title="Scale" spellcheck="false" autocomplete="off"><input type="text" id="tblArt_rev" title="REV" aria-label="版次" spellcheck="false" autocomplete="off"><button class="btn slim" id="btnTblArtRev" title="版次加一（1.0 → 1.1、A → B），日期換成今天，工作區名稱改成「名稱_版次_日期」">進版</button></div></div>
       <p class="hint" id="tblArtNote">公司、部門、型號、設計師跟標題欄一樣，改那邊就會一起換。</p>
     </div>
   </details>
-  <button class="link more-link" id="btnXlOpen" title="Excel 連動：綁定單一文字、匯入並同步 Excel 表格。舊的檔案有用到時才需要">Excel 連動（舊檔案、綁定文字）›</button>
+  <button class="link more-link" id="btnXlOpen" hidden title="Excel 連動：綁定單一文字、匯入並同步 Excel 表格。舊的檔案有用到時才需要">Excel 連動（舊檔案、綁定文字）›</button>
 </div>
 
 <div id="xlView" hidden>
@@ -676,7 +671,6 @@
   <label class="check" title="縮放後，標註和尺寸分頁的樣式設定（字級、線寬、端點、間距、引線、距離⋯）乘上同一個比例，之後新增的標註、尺寸跟縮放後的一樣大，不用重新設定"><input type="checkbox" id="scaleStyles" checked>標註、尺寸的樣式設定也跟著縮放</label>
 
   <button class="add mt" id="btnScale" disabled>縮放</button>
-  <p class="hint">物件、文字、線寬、效果和工作區一起等比縮放，看起來跟原本一樣，只有尺寸改變。</p>
 
   <details open data-key="swap">
     <summary>交換位置和大小</summary>

@@ -77,7 +77,7 @@ body {
 .tab svg { flex: none; width: 16px; height: 16px; }
 .tab:hover { color: var(--fg); }
 .tab.is-active { color: var(--fg); background: var(--raise); box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
-.tab-name { flex: 1 0 auto; min-width: 0; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tab-track { margin-right: auto; }
 .tabs .update {                          /* 有新版本時才出現，在 ⟳ 左邊 */
   padding: 3px 8px; border: 0; border-radius: 999px;
   background: var(--accent); color: var(--accent-fg); font: inherit; white-space: nowrap; cursor: pointer;
@@ -205,6 +205,11 @@ input::placeholder { color: var(--muted); }
 .sect { margin: 12px 0 10px; }
 .sect-head { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
 .sect-title { font-weight: 600; }
+.page-tag {                              /* 現在是哪個工作區（有好幾個時才出現） */
+  flex: 0 1 auto; min-width: 0; max-width: 45%; padding: 1px 7px; border-radius: 999px; background: var(--field); color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.page-tag[hidden] { display: none; }
 .sect-meta { flex: 1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sect-meta.warn { color: var(--warn); }
 
@@ -479,12 +484,16 @@ summary .count { font-weight: 400; color: var(--muted); }
 .tclear { width: 18px; }
 .tcolor.none .tclear { visibility: hidden; }
 
-.trow.dragging, .numrow.dragging { opacity: .45; }
-.trow.drop-before::before, .trow.drop-after::after, .numrow.drop-before::before, .numrow.drop-after::after {
-  content: ""; position: absolute; left: 4px; right: 4px; z-index: 2; height: 2px; border-radius: 1px; background: var(--accent);
+/* 拖曳換順序（js/dragrows.js）：其他列滑開，抓著的浮起來 */
+.drag-list, .drag-list * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+.drag-list .trow, .drag-list .numrow { transition: transform .16s cubic-bezier(.2, .7, .3, 1); }
+.drag-list .dragging {
+  z-index: 3; background: var(--raise) !important; border-radius: 8px; border-bottom-color: transparent;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .35), 0 0 0 1px var(--line); transition: none;
 }
-.trow.drop-before::before, .numrow.drop-before::before { top: -1px; }
-.trow.drop-after::after, .numrow.drop-after::after { bottom: -1px; }
+.drag-list .dragging .grip { opacity: 1; }
+.drag-list .dragging.settling { transition: transform .16s cubic-bezier(.2, .7, .3, 1); }
+@media (prefers-reduced-motion: reduce) { .drag-list .trow, .drag-list .numrow, .drag-list .dragging.settling { transition: none; } }
 
 /* 面板拉寬：每一列攤開成一行，像試算表 */
 @media (min-width: 700px) {
@@ -500,6 +509,14 @@ summary .count { font-weight: 400; color: var(--muted); }
   .trow .tfields, .trow.open .tfields { display: flex; flex: 1; align-items: center; gap: 4px; min-width: 0; padding: 0; }
   .tf { display: block; min-width: 0; margin: 0; }
   .tf .tl { display: none; }
+  /* 不要色塊的 ×：滑鼠移到那一格才出現，疊在色塊的右上角，不佔位置 */
+  .tcolor { position: relative; }
+  .tcolor .tclear {
+    position: absolute; left: 21px; top: -5px; width: 15px; height: 15px; padding: 0; opacity: 0;
+    color: var(--fg); background: var(--raise); border-radius: 50%; box-shadow: 0 0 0 1px var(--line);
+  }
+  .tcolor .tclear svg { width: 9px; height: 9px; }
+  .c-color:hover .tclear { opacity: 1; }
   .c-name { flex: 3 1 0; } .c-qty { flex: 0 0 44px; } .c-color { flex: 4 1 0; min-width: 170px !important; }
   .c-mat, .c-fin, .c-tex { flex: 2 1 0; } .c-note { flex: 3 1 0; }
   .tf input[type=text] { border-color: transparent; background: transparent; }

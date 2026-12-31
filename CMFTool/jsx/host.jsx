@@ -120,8 +120,42 @@ $.global.CMF = (function () {
         return out;
     }
 
-    function calloutsWithNumber(d, n) {
-        var cs = allCallouts(d), out = [];
+    // ---------- 工作區：每個工作區各自有一份表格和編號 ----------
+    // 物件算哪個工作區的：重疊最多的；都沒重疊（放在旁邊）= 最近的。b 是文件座標的範圍
+    function pageOf(d, b) {
+        if (d.artboards.length < 2) return 0;
+        var best = artboardOf(d, b), near = 1e99;
+        if (best >= 0) return best;
+        for (var i = 0; i < d.artboards.length; i++) {
+            var r = d.artboards[i].artboardRect, x = Math.max(r[0] - b[2], b[0] - r[2], 0), y = Math.max(r[3] - b[1], b[3] - r[1], 0);
+            if (x * x + y * y < near) { near = x * x + y * y; best = i; }
+        }
+        return best;
+    }
+
+    // 面板指定的工作區；沒有指定（快捷鍵腳本）= 目前的
+    function pageIndex(d, ab) {
+        ab = parseInt(ab, 10);
+        return ab >= 0 && ab < d.artboards.length ? ab : d.artboards.getActiveArtboardIndex();
+    }
+
+    function onPage(d, items, ab) {
+        if (d.artboards.length < 2) return items;
+        var out = [], coords = useDocCoords();
+        ab = pageIndex(d, ab);
+        try {
+            for (var i = 0; i < items.length; i++) if (pageOf(d, items[i].geometricBounds) === ab) out.push(items[i]);
+        } finally { restoreCoords(coords); }
+        return out;
+    }
+
+    function pageCallouts(d, ab) { return onPage(d, allCallouts(d), ab); }
+
+    // 狀態列用：有好幾個工作區時寫出是哪一個
+    function pageNote(d, ab) { return d.artboards.length < 2 ? "" : "（工作區「" + d.artboards[pageIndex(d, ab)].name + "」）"; }
+
+    function calloutsWithNumber(d, n, ab) {
+        var cs = pageCallouts(d, ab), out = [];
         for (var i = 0; i < cs.length; i++) if (noteParts(cs[i]).num === n) out.push(cs[i]);
         return out;
     }
@@ -135,12 +169,6 @@ $.global.CMF = (function () {
             if (isCallout(it) && !contains(out, it)) out.push(it);
         }
         return out;
-    }
-
-    function maxNumber(d) {
-        var cs = allCallouts(d), m = 0;
-        for (var i = 0; i < cs.length; i++) { var n = noteParts(cs[i]).num; if (n > m) m = n; }
-        return m;
     }
 
     function norm(dx, dy, fx, fy) {
@@ -347,10 +375,10 @@ $.global.CMF = (function () {
     function failNote(r) { return r.failed ? "（" + r.failed + " 個無法更新" + (r.why ? "：" + r.why : "") + "）" : ""; }
 
     // 接下來要用的 n 個編號：CMF 表裡還沒標的零件先用，都標了就接在最後面
-    function freeNumbers(d, n) {
-        var used = {}, out = [], max = maxNumber(d), cs = allCallouts(d), i;
-        var rows = $.global.CMFTable ? $.global.CMFTable.rowNumbers(d) : [];
-        for (i = 0; i < cs.length; i++) used[noteParts(cs[i]).num] = true;
+    function freeNumbers(d, n, ab) {
+        var used = {}, out = [], max = 0, cs = pageCallouts(d, ab), i, k;
+        var rows = $.global.CMFTable ? $.global.CMFTable.rowNumbers(d, ab) : [];
+        for (i = 0; i < cs.length; i++) { k = noteParts(cs[i]).num; used[k] = true; if (k > max) max = k; }
         for (i = 0; i < rows.length; i++) {
             if (rows[i] > max) max = rows[i];
             if (!used[rows[i]] && out.length < n) out.push(rows[i]);
@@ -359,8 +387,11 @@ $.global.CMF = (function () {
         return out;
     }
 
-    // o.target：面板指定這條線標哪個零件；沒有指定（快捷鍵腳本）就用下一個
-    function nextNumber(d, o) { return parseInt(o.target, 10) || freeNumbers(d, 1)[0]; }
+    // 這條線要用的編號。o.target：面板指定標哪個零件；沒有指定（快捷鍵腳本），或畫到別的工作區去了（pg 不是面板的 page），就用那一頁的下一個
+    function nextNumber(d, o, pg, page) {
+        var n = parseInt(o.target, 10);
+        return n && (page === undefined || page === null || page === pg) ? n : freeNumbers(d, 1, pg)[0];
+    }
 
     // ---------- 互動新增 ----------
     // 面板按「新增」後切到鋼筆工具，鋼筆本身就有預覽線。
@@ -396,16 +427,19 @@ $.global.CMF = (function () {
         return null;
     }
 
-    function finalize(d, path, styleStr) {
-        var o = parse(styleStr);
+    var lastPage = 0;     // 剛畫好的標註在哪個工作區
+    function finalize(d, path, styleStr, page) {
+        var o = parse(styleStr), coords = useDocCoords();
+        try { lastPage = pageOf(d, path.geometricBounds); } finally { restoreCoords(coords); }
         reversePath(path); // 鋼筆第一點是目標點，buildCallout 需要第一點是編號端
-        var num = nextNumber(d, o);
+        var num = nextNumber(d, o, lastPage, page);
         buildCallout(d, path, num, styleStr, getLayer(d, true));
         d.selection = null; // 取消選取，鋼筆下一次點擊會開始新路徑
+        if (d.artboards.getActiveArtboardIndex() !== lastPage) d.artboards.setActiveArtboardIndex(lastPage);   // 面板跟著換到這一頁
         return num;
     }
 
-    function doneRes(num) { return res(true, "已新增標註 " + num, num + 1, "done"); }
+    function doneRes(num) { return res(true, "已新增標註 " + num, num + 1, "done").replace(/\}$/, ',"page":' + lastPage + "}"); }
 
     function beginAdd() {
         try {
@@ -417,7 +451,8 @@ $.global.CMF = (function () {
         } catch (e) { return res(false, e.message); }
     }
 
-    function pollAdd(styleStr) {
+    // page：面板現在顯示的工作區（finishFree、endAdd 也是）
+    function pollAdd(styleStr, page) {
         try {
             if (app.documents.length === 0) { pendingFP = null; return res(true, "", null, "idle"); }
             var d = app.activeDocument, sel = d.selection;
@@ -428,7 +463,7 @@ $.global.CMF = (function () {
                 // 不再被選取 = Ctrl/⌘ + 點空白處結束了
                 var p = findPending(d);
                 pendingFP = null;
-                if (p && p.pathPoints.length >= 2) return doneRes(finalize(d, p, styleStr));
+                if (p && p.pathPoints.length >= 2) return doneRes(finalize(d, p, styleStr, page));
                 return res(true, "", null, "idle");
             }
 
@@ -444,7 +479,7 @@ $.global.CMF = (function () {
     }
 
     // 完成正在畫的線
-    function finishFree(styleStr) {
+    function finishFree(styleStr, page) {
         try {
             var d = getDoc(), p = findPending(d), sel = d.selection;
             pendingFP = null;
@@ -452,18 +487,18 @@ $.global.CMF = (function () {
             if (!p && sel && sel.length === 1 && sel[0].typename === "PathItem" && !sel[0].closed && !isCallout(sel[0].parent)) p = sel[0];
             if (!p) return res(false, "沒有正在畫的線", null, "idle");
             if (p.pathPoints.length < 2) return res(false, "至少要點 2 個點", null, "drawing");
-            return doneRes(finalize(d, p, styleStr));
+            return doneRes(finalize(d, p, styleStr, page));
         } catch (e) { pendingFP = null; return res(false, e.message, null, "error"); }
     }
 
     // keepTool：不切回選取工具；styleStr：把畫到一半的線也完成
-    function endAdd(keepTool, styleStr) {
+    function endAdd(keepTool, styleStr, page) {
         try {
             var msg = "已結束新增", next = null;
             if (app.documents.length > 0) {
                 var d = app.activeDocument, p = findPending(d);
                 if (p && p.pathPoints.length >= 2 && styleStr) {
-                    var num = finalize(d, p, styleStr);
+                    var num = finalize(d, p, styleStr, page);
                     msg = "已新增標註 " + num + "，結束新增";
                     next = num + 1;
                 } else {
@@ -494,7 +529,9 @@ $.global.CMF = (function () {
             for (i = 0; i < lines.length; i++) reversePath(lines[i]);
             lines = sortByMode(lines, function (l) { return l.pathPoints[0].anchor; }, o.sortMode);
 
-            var nums = freeNumbers(d, o.sameNumber ? 1 : lines.length);
+            var coords = useDocCoords(), pg;
+            try { pg = pageOf(d, lines[0].geometricBounds); } finally { restoreCoords(coords); }
+            var nums = freeNumbers(d, o.sameNumber ? 1 : lines.length, pg);
             var layer = getLayer(d, true), made = [];
             for (i = 0; i < lines.length; i++) {
                 made.push(buildCallout(d, lines[i], nums[o.sameNumber ? 0 : i], styleStr, layer));
@@ -505,11 +542,11 @@ $.global.CMF = (function () {
     }
 
     // ---------- 編號 ----------
-    // 依圖上的位置重新編號；共用同一號碼的標註會維持共用。CMF 表的列跟著排，還沒標的零件排在後面
-    function renumber(optStr) {
+    // 依圖上的位置重新編號（只有這個工作區的）；共用同一號碼的標註會維持共用。CMF 表的列跟著排，還沒標的零件排在後面
+    function renumber(optStr, page) {
         try {
-            var d = getDoc(), o = parse(optStr), cs = allCallouts(d), i;
-            if (cs.length === 0) return res(false, "文件中沒有標註");
+            var d = getDoc(), o = parse(optStr), cs = pageCallouts(d, page), i;
+            if (cs.length === 0) return res(false, "沒有標註" + pageNote(d, page));
             if (o.sortMode === "order") {
                 cs.sort(function (a, b) { return noteParts(a).num - noteParts(b).num; });
             } else {
@@ -527,20 +564,20 @@ $.global.CMF = (function () {
             moveRows(d, function (n) {
                 for (var m = 0; m < oldNums.length; m++) if (oldNums[m] === n) return newNums[m];
                 return 0;
-            });
+            }, page);
             d.selection = null;
             return res(true, "已依圖上的位置排序 1–" + (next - 1), next);
         } catch (e) { return res(false, e.message); }
     }
 
     // CMF 表的列號就是標註編號：標註換了號碼，表格的列跟著換（jsx/table.jsx）。map(n) = 新的編號，0 = 沒有這個編號的標註
-    function moveRows(d, map) {
-        if ($.global.CMFTable) $.global.CMFTable.moved(d, map);
+    function moveRows(d, map, ab) {
+        if ($.global.CMFTable) $.global.CMFTable.moved(d, map, ab);
     }
 
     // CMF 表的列換了號碼：標註跟著換。moves = [[舊編號, 新編號], ...]
-    function mapNumbers(d, moves) {
-        var cs = allCallouts(d), i, k;
+    function mapNumbers(d, moves, ab) {
+        var cs = pageCallouts(d, ab), i, k;
         for (i = 0; i < cs.length; i++) {
             var p = noteParts(cs[i]);
             for (k = 0; k < moves.length; k++) {
@@ -550,8 +587,8 @@ $.global.CMF = (function () {
     }
 
     // 刪掉零件：它的標註一起刪
-    function removeNumbers(d, nums) {
-        var cs = allCallouts(d), i, k;
+    function removeNumbers(d, nums, ab) {
+        var cs = pageCallouts(d, ab), i, k;
         for (i = cs.length - 1; i >= 0; i--) {
             for (k = 0; k < nums.length; k++) {
                 if (noteParts(cs[i]).num !== nums[k]) continue;
@@ -564,8 +601,8 @@ $.global.CMF = (function () {
     }
 
     // 用到的編號和各有幾個標註
-    function numbers(d) {
-        var cs = allCallouts(d), at = {}, out = [];
+    function numbers(d, ab) {
+        var cs = pageCallouts(d, ab), at = {}, out = [];
         for (var i = 0; i < cs.length; i++) {
             var n = noteParts(cs[i]).num;
             if (at[n] === undefined) { at[n] = out.length; out.push({ num: n, count: 0 }); }
@@ -579,11 +616,31 @@ $.global.CMF = (function () {
         try { return d.fullName.fsName; } catch (e) { return d.name; }
     }
 
-    // 編號表：列出每個編號、數量和對應的物件
+    // Excel 的 CMF 清單對應哪些標註：清單表格所在的工作區有標註就只看那一頁，沒有（清單自己一頁）就看整份文件
+    function excelCallouts(d) {
+        var all = allCallouts(d), gs = d.groupItems, i;
+        if (d.artboards.length < 2) return all;
+        for (i = 0; i < gs.length; i++) {
+            if (gs[i].name.indexOf("xltable:") !== 0 || String(gs[i].note).indexOf('"cmf":') < 0) continue;
+            var coords = useDocCoords(), pg;
+            try { pg = pageOf(d, gs[i].geometricBounds); } finally { restoreCoords(coords); }
+            var here = onPage(d, all, pg);
+            return here.length ? here : all;
+        }
+        return all;
+    }
+
+    // 編號表：列出每個編號、數量和對應的物件。items：Excel 清單用的；page：目前工作區的
     function listNumbers() {
         try {
-            if (app.documents.length === 0) return '{"ok":true,"doc":null,"items":[]}';
-            var d = app.activeDocument, cs = allCallouts(d), nums = [], counts = {}, keys = {}, i;
+            if (app.documents.length === 0) return '{"ok":true,"doc":null,"items":[],"page":[]}';
+            var d = app.activeDocument;
+            return '{"ok":true,"doc":"' + esc(docKey(d)) + '","items":' + numberList(excelCallouts(d)) + ',"page":' + numberList(pageCallouts(d)) + '}';
+        } catch (e) { return res(false, e.message); }
+    }
+
+    function numberList(cs) {
+            var nums = [], counts = {}, keys = {}, i;
             for (i = 0; i < cs.length; i++) {
                 var p = noteParts(cs[i]), n = p.num;
                 if (counts[n] === undefined) { counts[n] = 0; keys[n] = ""; nums.push(n); }
@@ -595,8 +652,7 @@ $.global.CMF = (function () {
             for (i = 0; i < nums.length; i++) {
                 parts.push('{"num":' + nums[i] + ',"count":' + counts[nums[i]] + ',"key":"' + esc(keys[nums[i]]) + '"}');
             }
-            return '{"ok":true,"doc":"' + esc(docKey(d)) + '","items":[' + parts.join(",") + ']}';
-        } catch (e) { return res(false, e.message); }
+            return '[' + parts.join(",") + ']';
     }
 
     // ---------- 對應 Excel 清單的物件 ----------
@@ -613,8 +669,8 @@ $.global.CMF = (function () {
     function cleanKey(k) { return String(k || "").replace(/\s+/g, " ").replace(/^ | $/g, ""); }
 
     // 一個物件只對應一個編號：其他編號原本對到它的，取消對應
-    function applyLink(d, num, key) {
-        var cs = allCallouts(d), hit = 0, freed = {}, freedList = [];
+    function applyLink(cs, num, key) {
+        var hit = 0, freed = {}, freedList = [];
         for (var i = 0; i < cs.length; i++) {
             var p = noteParts(cs[i]);
             if (p.num === num) { setKey(cs[i], key); hit++; }
@@ -630,7 +686,7 @@ $.global.CMF = (function () {
     function setLink(optStr) {
         try {
             var d = getDoc(), o = parse(optStr), num = parseInt(o.num, 10), key = cleanKey(o.key);
-            var r = applyLink(d, num, key);
+            var r = applyLink(pageCallouts(d, o.page), num, key);
             if (!r.hit) return res(false, "找不到編號 " + num);
             if (!key) return res(true, "編號 " + num + " 已取消對應");
             return res(true, "編號 " + num + " 對應「" + key + "」" +
@@ -641,9 +697,9 @@ $.global.CMF = (function () {
     // o = { links: [{ num, key }] }：一次設定多個（自動對應用）
     function setLinks(optStr) {
         try {
-            var d = getDoc(), o = parse(optStr), n = 0;
+            var d = getDoc(), o = parse(optStr), n = 0, cs = excelCallouts(d);
             for (var i = 0; i < o.links.length; i++) {
-                if (applyLink(d, parseInt(o.links[i].num, 10), cleanKey(o.links[i].key)).hit) n++;
+                if (applyLink(cs, parseInt(o.links[i].num, 10), cleanKey(o.links[i].key)).hit) n++;
             }
             return res(true, n ? "已自動對應 " + n + " 個編號" : "沒有可以自動對應的編號");
         } catch (e) { return res(false, e.message); }
@@ -652,7 +708,7 @@ $.global.CMF = (function () {
     // 選取某個編號的所有標註，並把畫面移過去
     function selectNumber(optStr) {
         try {
-            var d = getDoc(), o = parse(optStr), cs = calloutsWithNumber(d, parseInt(o.num, 10));
+            var d = getDoc(), o = parse(optStr), cs = calloutsWithNumber(d, parseInt(o.num, 10), o.page);
             if (cs.length === 0) return res(false, "找不到編號 " + o.num);
             d.selection = cs;
             if (o.center) {
@@ -681,17 +737,17 @@ $.global.CMF = (function () {
 
     function outsideNote(n) { return n ? "（工作區外面的 " + n + " 個沒有同步）" : ""; }
 
-    // 套用到全部：工作區裡的標註套用目前樣式
-    function syncAll(styleStr) {
+    // 套用到全部：這個工作區的標註套用目前樣式
+    function syncAll(styleStr, page) {
         try {
-            var d = getDoc(), all = allCallouts(d);
-            if (all.length === 0) return res(true, "文件中沒有標註");
+            var d = getDoc(), all = pageCallouts(d, page);
+            if (all.length === 0) return res(true, "沒有標註" + pageNote(d, page));
             var on = onArtboards(d, all);
             if (!on.inside.length) return res(true, "標註都在工作區外面，沒有同步（要改它們，選取後按「套用到選取」）");
             var sel = selectedCallouts(d);
             var r = rebuildMany(d, on.inside, function () { return styleStr; });
             if (sel.length === 0) d.selection = null;
-            return res(r.made.length > 0, "已同步 " + r.made.length + " 個標註的樣式" + failNote(r) + outsideNote(on.outside));
+            return res(r.made.length > 0, "已同步 " + r.made.length + " 個標註的樣式" + pageNote(d, page) + failNote(r) + outsideNote(on.outside));
         } catch (e) { return res(false, e.message); }
     }
 
@@ -717,12 +773,12 @@ $.global.CMF = (function () {
         } catch (e) { return res(false, e.message); }
     }
 
-    function selectAll() {
+    function selectAll(page) {
         try {
-            var d = getDoc(), cs = allCallouts(d);
-            if (cs.length === 0) return res(false, "文件中沒有標註");
+            var d = getDoc(), cs = pageCallouts(d, page);
+            if (cs.length === 0) return res(false, "沒有標註" + pageNote(d, page));
             d.selection = cs;
-            return res(true, "已選取 " + cs.length + " 個標註");
+            return res(true, "已選取 " + cs.length + " 個標註" + pageNote(d, page));
         } catch (e) { return res(false, e.message); }
     }
 
@@ -2028,15 +2084,15 @@ $.global.CMF = (function () {
         return r;
     }
 
-    // 工作區裡的尺寸套用目前樣式（位置不變）；工作區外面的不動（見 onArtboards）
+    // 目前這個工作區的尺寸套用目前樣式（位置不變）；工作區外面的不動（見 onArtboards）
     function dimSync(styleStr) {
         try {
-            var d = getDoc(), all = allDims(d);
-            if (all.length === 0) return res(true, "文件中沒有尺寸");
+            var d = getDoc(), all = onPage(d, allDims(d));
+            if (all.length === 0) return res(true, "沒有尺寸" + pageNote(d));
             var on = onArtboards(d, all);
             if (!on.inside.length) return res(true, "尺寸都在工作區外面，沒有同步（要改它們，選取後按「套用到選取」）");
             var r = rebuildDims(d, on.inside, styleStr);
-            return res(r.made.length > 0, "已同步 " + r.made.length + " 個尺寸的樣式" + failNote(r) + outsideNote(on.outside));
+            return res(r.made.length > 0, "已同步 " + r.made.length + " 個尺寸的樣式" + pageNote(d) + failNote(r) + outsideNote(on.outside));
         } catch (e) { return res(false, e.message); }
     }
 
@@ -2052,10 +2108,10 @@ $.global.CMF = (function () {
 
     function dimSelectAll() {
         try {
-            var d = getDoc(), gs = allDims(d);
-            if (gs.length === 0) return res(false, "文件中沒有尺寸");
+            var d = getDoc(), gs = onPage(d, allDims(d));
+            if (gs.length === 0) return res(false, "沒有尺寸" + pageNote(d));
             d.selection = gs;
-            return res(true, "已選取 " + gs.length + " 個尺寸");
+            return res(true, "已選取 " + gs.length + " 個尺寸" + pageNote(d));
         } catch (e) { return res(false, e.message); }
     }
 
@@ -2125,7 +2181,7 @@ $.global.CMF = (function () {
         // 給 jsx/table.jsx 用
         _: {
             getDoc: getDoc, docKey: docKey, esc: esc, getLayer: getLayer, hexToColor: hexToColor, colorToHex: colorToHex, hasGlyph: hasGlyph,
-            openAncestors: openAncestors, restoreTemp: restoreTemp, keepState: keepState, artboardOf: artboardOf,
+            openAncestors: openAncestors, restoreTemp: restoreTemp, keepState: keepState, artboardOf: artboardOf, pageOf: pageOf, pageIndex: pageIndex,
             useDocCoords: useDocCoords, restoreCoords: restoreCoords, numbers: numbers, mapNumbers: mapNumbers, removeNumbers: removeNumbers
         },
         beginAdd: beginAdd,

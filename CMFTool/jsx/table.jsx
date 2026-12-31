@@ -87,9 +87,10 @@ $.global.CMFTable = (function () {
         return it && it.typename === "GroupItem" && it.note && String(it.note).indexOf(kind.tag) === 0;
     }
 
-    function groupsOf(d, kind) {
+    // ab：只要這個工作區的（每個工作區各自一份），沒給 = 整份文件
+    function groupsOf(d, kind, ab) {
         var out = [], gs = d.groupItems;
-        for (var i = 0; i < gs.length; i++) if (isKind(gs[i], kind)) out.push(gs[i]);
+        for (var i = 0; i < gs.length; i++) if (isKind(gs[i], kind) && (ab === undefined || H().pageOf(d, frameOf(gs[i])) === ab)) out.push(gs[i]);
         return out;
     }
 
@@ -97,11 +98,10 @@ $.global.CMFTable = (function () {
         try { return eval("(" + String(g.note).substring(kind.tag.length) + ")"); } catch (e) { return null; }
     }
 
-    // 文件裡第一個讀得到的（複製到別的工作區的，內容都一樣）；有在畫布上直接改過的，用那一個。
-    // edits：把改過的地方加進去 [種類, 列, 欄位, 原本的值]；gs：只看這幾個
+    // gs 裡第一個讀得到的（同一個工作區有好幾個時，內容都一樣）；有在畫布上直接改過的，用那一個。
+    // edits：把改過的地方加進去 [種類, 列, 欄位, 原本的值]
     function dataOf(d, kind, clean, edits, gs) {
         var first = null;
-        gs = gs || groupsOf(d, kind);
         for (var i = 0; i < gs.length; i++) {
             var m = metaOf(gs[i], kind);
             if (!m || !m.data) continue;
@@ -116,10 +116,10 @@ $.global.CMFTable = (function () {
     }
 
     // 表格和標題
-    function tableData(d, edits) {
-        var data = dataOf(d, T, cleanTable, edits), found = [], t;
+    function tableData(d, edits, ab) {
+        var data = dataOf(d, T, cleanTable, edits, groupsOf(d, T, ab)), found = [], t;
         if (!data) return null;
-        t = dataOf(d, N, cleanTitle, found);
+        t = dataOf(d, N, cleanTitle, found, groupsOf(d, N, ab));
         if (found.length) {
             data.title = t.text;
             if (edits) edits.push.apply(edits, found);
@@ -398,8 +398,8 @@ $.global.CMFTable = (function () {
     }
 
     // 內容有變的才重畫；回傳重畫了幾個。force：沒變也重畫
-    function update(d, kind, data, clean, force) {
-        var gs = groupsOf(d, kind), n = 0, i, m;
+    function update(d, kind, data, clean, force, ab) {
+        var gs = groupsOf(d, kind, ab), n = 0, i, m;
         // 沒給字級：沿用原本的
         for (i = 0; i < gs.length && !data.st.size; i++) {
             m = metaOf(gs[i], kind);
@@ -416,29 +416,40 @@ $.global.CMFTable = (function () {
     }
 
     /* ---------- 印刷標題欄：每個工作區各自一個 ---------- */
-    function artsOn(d, ab) {
-        var gs = groupsOf(d, A), out = [];
-        for (var i = 0; i < gs.length; i++) if (H().artboardOf(d, frameOf(gs[i])) === ab) out.push(gs[i]);
-        return out;
-    }
-
-    // art：工作區 ab 的內容（沒有就放一個）；src：公司、部門、型號、設計師、主色、字體跟著誰，每個工作區的都一起改
-    function updateArt(d, art, ab, src) {
-        var gs = groupsOf(d, A), here = art ? artsOn(d, ab) : [], n = 0, i, k, m, data;
+    // art：工作區 ab 的內容（沒有就放一個）；src：公司、部門、型號、設計師、主色、字體跟著誰；
+    // srcAb：src 是哪個工作區的標題欄（-1 = 文件裡沒有標題欄），跟著它的都一起改
+    function updateArt(d, art, ab, src, srcAb) {
+        var gs = groupsOf(d, A), infos = infoPages(d), here = 0, n = 0, i, m, data;
         for (i = 0; i < gs.length; i++) {
             m = metaOf(gs[i], A);
             if (!m || !m.data) continue;
-            var own = false;
-            for (k = 0; k < here.length; k++) if (here[k] === gs[i]) own = true;
+            var pg = H().pageOf(d, frameOf(gs[i])), own = !!art && pg === ab;
+            if (own) here++;
             data = own ? cleanArt(art) : dataOf(d, A, cleanArt, null, [gs[i]]);
             if (own && !data.st.size) data.st.size = cleanArt(m.data).st.size;
-            follow(data, src);
+            if (follows(infos, pg) === srcAb) follow(data, src);
             if (json(data) === json(cleanArt(m.data))) continue;
             redraw(d, gs[i], A, data);
             n++;
         }
-        if (art && !here.length) { placeArt(d, follow(cleanArt(art), src), ab); n++; }
+        if (art && !here) { placeArt(d, follow(cleanArt(art), src), ab); n++; }
         return n;
+    }
+
+    // 有標題欄的工作區
+    function infoPages(d) {
+        var gs = groupsOf(d, I), out = [];
+        for (var i = 0; i < gs.length; i++) out.push(H().pageOf(d, frameOf(gs[i])));
+        return out;
+    }
+    // 工作區 ab 跟著哪一頁的標題欄：自己的，沒有就往前找最近的，前面都沒有就用後面的；文件裡沒有 = -1
+    function follows(infos, ab) {
+        var before = -1, after = -1;
+        for (var i = 0; i < infos.length; i++) {
+            if (infos[i] <= ab && infos[i] > before) before = infos[i];
+            if (infos[i] > ab && (after < 0 || infos[i] < after)) after = infos[i];
+        }
+        return before >= 0 ? before : after;
     }
 
     function follow(data, src) {
@@ -459,15 +470,15 @@ $.global.CMFTable = (function () {
     /* ---------- 標題：每個放了表格的工作區左上角一個 ---------- */
     function marginOf(a) { return Math.min(a[2] - a[0], a[1] - a[3]) * 0.03; }
 
-    // 改表格都經過這裡：表格重畫，標題跟著更新；還沒有標題的工作區補一個，標題清空就拿掉。
-    // 舊版的標題畫在表格裡（文件裡沒有標題的群組）：表格重畫一次，標題就搬出來
-    function updateTable(d, table) {
-        var old = table.title && !groupsOf(d, N).length;
-        return update(d, T, table, cleanTable, old) + syncTitle(d, table);
+    // 改表格都經過這裡：表格重畫，標題跟著更新；還沒有標題就補一個，標題清空就拿掉。
+    // 舊版的標題畫在表格裡（沒有標題的群組）：表格重畫一次，標題就搬出來
+    function updateTable(d, table, ab) {
+        var old = table.title && !groupsOf(d, N, ab).length;
+        return update(d, T, table, cleanTable, old, ab) + syncTitle(d, table, ab);
     }
 
-    function syncTitle(d, table) {
-        var ts = groupsOf(d, N), i, n = 0, has = {}, data = { text: table.title, st: table.st };
+    function syncTitle(d, table, ab) {
+        var ts = groupsOf(d, N, ab), i, n = 0, data = { text: table.title, st: table.st };
         if (!table.title) {
             for (i = ts.length - 1; i >= 0; i--) {
                 var saved = H().openAncestors(ts[i]);
@@ -475,15 +486,11 @@ $.global.CMFTable = (function () {
             }
             return n;
         }
-        n = update(d, N, data, cleanTitle);
-        ts = groupsOf(d, N);
-        for (i = 0; i < ts.length; i++) has[H().artboardOf(d, frameOf(ts[i]))] = true;
-        var gs = groupsOf(d, T);
-        for (i = 0; i < gs.length; i++) {
-            var b = frameOf(gs[i]), ab = H().artboardOf(d, b);
-            if (has[ab]) continue;
-            has[ab] = true;
-            addTitle(d, gs[i], b, ab, data);
+        n = update(d, N, data, cleanTitle, false, ab);
+        var gs = ts.length ? [] : groupsOf(d, T, ab);
+        if (gs.length) {
+            var b = frameOf(gs[0]);
+            addTitle(d, gs[0], b, H().artboardOf(d, b), data);
             n++;
         }
         return n;
@@ -509,8 +516,8 @@ $.global.CMFTable = (function () {
     // 表格在工作區左下角，標題欄在右下角；放不下時標題欄放在表格上面
     function tableEm() { var w = 0; for (var i = 0; i < COLS.length; i++) w += COLS[i].w; return w; }
 
-    function place(d, table, info) {
-        var a = d.artboards[d.artboards.getActiveArtboardIndex()].artboardRect;   // [左, 上, 右, 下]
+    function place(d, table, info, ab) {
+        var a = d.artboards[ab].artboardRect;   // [左, 上, 右, 下]
         var W = a[2] - a[0], margin = marginOf(a), active = d.activeLayer;
         var size = Math.max(3, Math.round(W * 0.68 / tableEm() * 2) / 2), layer = H().getLayer(d, true, LAYER), g, b, tb = null;
         if (table) {
@@ -518,9 +525,9 @@ $.global.CMFTable = (function () {
             g = draw(d, layer, T, table);
             b = frameOf(g);
             g.translate(a[0] + margin - b[0], a[3] + margin - b[3]);
-            syncTitle(d, table);
+            syncTitle(d, table, ab);
         }
-        var gs = groupsOf(d, T);
+        var gs = groupsOf(d, T, ab);
         if (gs.length) tb = frameOf(gs[0]);
         if (info) {
             if (!info.st.size) info.st.size = table ? table.st.size : size;
@@ -533,22 +540,113 @@ $.global.CMFTable = (function () {
         try { d.activeLayer = active; } catch (e) {}
     }
 
+    /* ---------- 工作區名稱：有標題欄的，叫「名稱_版次_日期」，例如 AB1-CMF_1.0_26'1231 ---------- */
+    // 這一頁的標題、版次、日期；標題欄和印刷標題欄都有時照標題欄。沒有 = null
+    function revOf(d, ab) {
+        var info = noted(d, I, ab), art = info ? null : noted(d, A, ab), t = null;
+        if (info) t = noted(d, N, ab);
+        if (!info && !art) return null;
+        return info ? { title: t ? str(t.text) : "", rev: str(info.rev), date: str(info.date) } : { title: str(art.title), rev: str(art.rev), date: str(art.date) };
+    }
+    function noted(d, kind, ab) {
+        var gs = groupsOf(d, kind, ab), m = gs.length ? metaOf(gs[0], kind) : null;
+        return m && m.data ? m.data : null;
+    }
+
+    // 2026/12/31 → 26'1231；看不懂 = ""
+    function shortDate(s) {
+        var m = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(s);
+        return m ? m[1].substring(2) + "'" + ("0" + m[2]).slice(-2) + ("0" + m[3]).slice(-2) : "";
+    }
+    function revTail(r) { return (r.rev ? "_" + r.rev : "") + (shortDate(r.date) ? "_" + shortDate(r.date) : ""); }
+
+    // was：寫入之前的。標題、版次、日期有變（或剛加上標題欄）才改名。
+    // 名稱：自己取的留著，只換後面的版次、日期；還是預設的「工作區域 1」，或本來就是照標題取的，用標題。回傳新的名稱，沒改 = ""
+    function nameArtboard(d, ab, was) {
+        var now = revOf(d, ab), board = d.artboards[ab], base = String(board.name), name;
+        if (!now || (was && was.title === now.title && was.rev === now.rev && was.date === now.date)) return "";
+        var tail = was ? revTail(was) : "";
+        if (tail && base.length > tail.length && base.substring(base.length - tail.length) === tail) base = base.substring(0, base.length - tail.length);
+        else base = base.replace(/_[^_]*_\d\d'\d{4}$/, "");
+        if (now.title && (/^\s*(工作區域|工作區|画板|Artboard)?\s*\d*\s*$/i.test(base) || (was && was.title === base))) base = now.title;
+        name = base + revTail(now);
+        if (name === String(board.name)) return "";
+        board.name = name;
+        return name;
+    }
+
     /* ---------- 面板呼叫的函式（CMFTable.*） ---------- */
     function fail(e) { return '{"ok":false,"msg":"' + H().esc(e.message || e) + '"}'; }
 
-    function read() {
+    // 面板每秒問一次，有變才重新讀：目前的工作區；sig = 在成品上直接改過、還沒讀回去的地方。
+    // 只看表格圖層裡的，圖很複雜時也快
+    function page() {
         var coords = H().useDocCoords();
         try {
             if (app.documents.length === 0) return '{"ok":true,"doc":null}';
-            var d = app.activeDocument, edits = [], ab = d.artboards.getActiveArtboardIndex(), here = artsOn(d, ab);
-            return '{"ok":true,"doc":' + json(H().docKey(d)) + ',"name":' + json(d.name) +
-                ',"nums":' + json(H().numbers(d)) + ',"table":' + json(tableData(d, edits)) + ',"info":' + json(dataOf(d, I, cleanInfo, edits)) +
-                ',"art":' + json(dataOf(d, A, cleanArt, edits, here)) + ',"artAb":' + ab + ',"artName":' + json(d.artboards[ab].name) + ',"edits":' + json(edits) + "}";
+            var d = app.activeDocument;
+            var ab = d.artboards.getActiveArtboardIndex();
+            return '{"ok":true,"doc":' + json(H().docKey(d)) + ',"ab":' + ab + ',"name":' + json(d.artboards[ab].name) + ',"sig":' + json(canvasSig(d, ab)) + "}";
         } catch (e) { return fail(e); }
         finally { H().restoreCoords(coords); }
     }
 
-    // o = { doc, table, info, art, artAb, moves: [[舊編號, 新編號], ...], drops: [編號, ...] }：table、info 沒有就不動，文件裡還沒有的會放進去；
+    function canvasSig(d, ab) {
+        var out = [], L = H().getLayer(d, false, LAYER), kinds = [[T, cleanTable], [N, cleanTitle], [I, cleanInfo], [A, cleanArt]], i, k, j;
+        for (i = 0; L && i < L.groupItems.length; i++) {
+            var g = L.groupItems[i];
+            for (k = 0; k < kinds.length; k++) {
+                if (!isKind(g, kinds[k][0]) || H().pageOf(d, frameOf(g)) !== ab) continue;
+                var m = metaOf(g, kinds[k][0]);
+                if (!m || !m.data || !m.v) continue;
+                var data = kinds[k][1](m.data), found = harvest(d, g, kinds[k][0], data);
+                for (j = 0; j < found.length; j++) out.push(found[j].join("|") + ">" + valueOf(kinds[k][0], data, found[j]));
+            }
+        }
+        return out.join("\n");
+    }
+
+    // harvest 讀到的一格現在的值
+    function valueOf(kind, data, f) {
+        if (kind !== T) return data[f[2]];
+        for (var i = 0; i < data.rows.length; i++) if (data.rows[i].n === f[1]) return data.rows[i][f[2]];
+        return "";
+    }
+
+    // 面板寫進來之前，成品上又直接改過、面板還沒讀到的：面板沒改的那幾格，留成品上的
+    function keepCanvas(d, kind, clean, data, ab) {
+        var gs = groupsOf(d, kind, ab), i, j, r, o;
+        for (i = 0; i < gs.length; i++) {
+            var m = metaOf(gs[i], kind);
+            if (!m || !m.data || !m.v) continue;
+            var was = clean(m.data), now = clean(m.data), found = harvest(d, gs[i], kind, now);
+            for (j = 0; j < found.length; j++) {
+                o = data;
+                if (kind === T) for (r = 0, o = null; r < data.rows.length; r++) {
+                    // 同一列（換過順序的不猜）
+                    if (data.rows[r].n === found[j][1] && data.rows[r].name === valueOf(T, was, [0, found[j][1], "name"])) o = data.rows[r];
+                }
+                if (o && o[found[j][2]] === found[j][3]) o[found[j][2]] = valueOf(kind, now, found[j]);
+            }
+        }
+        return data;
+    }
+
+    // 目前工作區的零件、表格、標題欄。base：這一頁沒有標題欄時，印刷標題欄跟著哪一頁的（baseAb）
+    function read() {
+        var coords = H().useDocCoords();
+        try {
+            if (app.documents.length === 0) return '{"ok":true,"doc":null}';
+            var d = app.activeDocument, edits = [], ab = d.artboards.getActiveArtboardIndex(), from = follows(infoPages(d), ab);
+            return '{"ok":true,"doc":' + json(H().docKey(d)) + ',"name":' + json(d.name) +
+                ',"nums":' + json(H().numbers(d, ab)) + ',"table":' + json(tableData(d, edits, ab)) + ',"info":' + json(dataOf(d, I, cleanInfo, edits, groupsOf(d, I, ab))) +
+                ',"base":' + (from >= 0 && from !== ab ? json(dataOf(d, I, cleanInfo, null, groupsOf(d, I, from))) : "null") + ',"baseAb":' + from + ',"baseName":' + json(from >= 0 ? d.artboards[from].name : "") + ',"pages":' + d.artboards.length +
+                ',"art":' + json(dataOf(d, A, cleanArt, edits, groupsOf(d, A, ab))) + ',"artAb":' + ab + ',"artName":' + json(d.artboards[ab].name) + ',"sig":' + json(canvasSig(d, ab)) + ',"edits":' + json(edits) + "}";
+        } catch (e) { return fail(e); }
+        finally { H().restoreCoords(coords); }
+    }
+
+    // o = { doc, artAb: 哪個工作區, table, info, art, base, baseAb, moves: [[舊編號, 新編號], ...], drops: [編號, ...] }：table、info 沒有就不動，這個工作區還沒有的會放進去；
     // moves：列換了號碼時，標註也跟著換；drops：刪掉的零件（原本的編號），標註一起刪
     function save(optStr) {
         var coords = H().useDocCoords();
@@ -556,44 +654,56 @@ $.global.CMFTable = (function () {
             var d = H().getDoc(), o = eval("(" + optStr + ")"), sel = d.selection;
             if (o.doc && o.doc !== H().docKey(d)) return '{"ok":false,"other":true,"msg":"已經換到別的文件，剛才的修改沒有寫進去"}';
             var table = o.table ? cleanTable(o.table) : null, info = o.info ? cleanInfo(o.info) : null, n = 0;
-            var newT = table && !groupsOf(d, T).length, newI = info && !groupsOf(d, I).length;
-            if (table && !newT) n += updateTable(d, table);
-            if (info && !newI) n += update(d, I, info, cleanInfo);
+            if (o.artAb >= d.artboards.length) return '{"ok":false,"other":true,"msg":"那個工作區已經刪掉了，剛才的修改沒有寫進去"}';
+            var ab = H().pageIndex(d, o.artAb), newT = table && !groupsOf(d, T, ab).length, newI = info && !groupsOf(d, I, ab).length;
+            var before = revOf(d, ab);
+            var base = !info && o.base && o.baseAb >= 0 && groupsOf(d, I, o.baseAb).length ? cleanInfo(o.base) : null;
+            if (table && !newT) {
+                keepCanvas(d, T, cleanTable, table, ab);
+                table.title = keepCanvas(d, N, cleanTitle, { text: table.title, st: table.st }, ab).text;
+                n += updateTable(d, table, ab);
+            }
+            if (info && !newI) n += update(d, I, keepCanvas(d, I, cleanInfo, info, ab), cleanInfo, false, ab);
+            if (base) n += update(d, I, base, cleanInfo, false, o.baseAb);
             if (newT || newI) {
-                place(d, newT ? table : null, newI ? info : null);
+                place(d, newT ? table : null, newI ? info : null, ab);
                 n++;
             }
-            if (o.art || info) n += updateArt(d, o.art || null, o.artAb, info || (o.art ? cleanArt(o.art) : null));
-            if (o.drops && o.drops.length) H().removeNumbers(d, o.drops);
-            if (o.moves && o.moves.length) H().mapNumbers(d, o.moves);     // 最後才換：前面失敗時標註還沒動，面板可以再試一次
+            var own = o.art ? keepCanvas(d, A, cleanArt, cleanArt(o.art), ab) : null;
+            if (own || info) n += updateArt(d, own, ab, info || base || own, info ? ab : (base ? o.baseAb : -1));
+            if (o.drops && o.drops.length) H().removeNumbers(d, o.drops, ab);
+            if (o.moves && o.moves.length) H().mapNumbers(d, o.moves, ab);     // 最後才換：前面失敗時標註還沒動，面板可以再試一次
+            var named = nameArtboard(d, ab, before);
             if (!sel || !sel.length) d.selection = null;
-            return '{"ok":true,"changed":' + n + ',"created":' + (newT || newI ? "true" : "false") + "}";
+            return '{"ok":true,"named":' + json(named) + ',"changed":' + n + ',"created":' + (newT || newI ? "true" : "false") + "}";
         } catch (e) { return fail(e); }
         finally { H().restoreCoords(coords); }
     }
 
     // 表格的列號，由小到大；沒有表格 = []
-    function rowNumbers(d) {
-        var data = dataOf(d, T, cleanTable), out = [];
+    function rowNumbers(d, ab) {
+        var out = [], coords = H().useDocCoords(), data;
+        try { data = dataOf(d, T, cleanTable, null, groupsOf(d, T, H().pageIndex(d, ab))); } finally { H().restoreCoords(coords); }
         if (data) for (var i = 0; i < data.rows.length; i++) out.push(data.rows[i].n);
         return out.sort(function (a, b) { return a - b; });
     }
 
     // 標註改了編號（依位置排序）：表格的列跟著換。map(n) 回傳新的編號，沒有這個編號的標註時回傳 0，排到最後
-    function moved(d, map) {
-        var data = tableData(d);
-        if (!data) return;
-        var max = 0, rest = [], i, n, coords = H().useDocCoords();
+    function moved(d, map, ab) {
+        var data, max = 0, rest = [], i, n, coords = H().useDocCoords();
+        ab = H().pageIndex(d, ab);
         try {
+            data = tableData(d, null, ab);
+            if (!data) return;
             for (i = 0; i < data.rows.length; i++) {
                 n = map(data.rows[i].n);
                 if (n > 0) { data.rows[i].n = n; max = Math.max(max, n); }
                 else rest.push(data.rows[i]);
             }
-            var nums = H().numbers(d);
+            var nums = H().numbers(d, ab);
             for (i = 0; i < nums.length; i++) max = Math.max(max, nums[i].num);
             for (i = 0; i < rest.length; i++) rest[i].n = ++max;
-            updateTable(d, cleanTable(data));
+            updateTable(d, cleanTable(data), ab);
         } finally { H().restoreCoords(coords); }
     }
 
@@ -601,8 +711,8 @@ $.global.CMFTable = (function () {
     function select(what) {
         var coords = H().useDocCoords();
         try {
-            var d = H().getDoc(), gs = groupsOf(d, what === "info" ? I : T);
-            if (!gs.length) return '{"ok":false,"msg":"文件裡找不到' + (what === "info" ? "標題欄" : "表格") + '"}';
+            var d = H().getDoc(), gs = groupsOf(d, what === "info" ? I : T, H().pageIndex(d));
+            if (!gs.length) return '{"ok":false,"msg":"這個工作區找不到' + (what === "info" ? "標題欄" : "表格") + '"}';
             d.selection = gs;
             var b = frameOf(gs[0]);
             d.views[0].centerPoint = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
@@ -611,5 +721,5 @@ $.global.CMFTable = (function () {
         finally { H().restoreCoords(coords); }
     }
 
-    return { read: read, save: save, moved: moved, rowNumbers: rowNumbers, select: select };
+    return { page: page, read: read, save: save, moved: moved, rowNumbers: rowNumbers, select: select };
 })();

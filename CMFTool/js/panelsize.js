@@ -1,7 +1,7 @@
 /* CMF Tool — 切到表格分頁時面板自動放大（一列攤開成一行），切到其他分頁時縮回原本的大小
  *
  * 用 CEP 的 resizeContent，只有浮動的面板改得了；停靠的面板 Illustrator 不理，就維持原樣（表格用窄的排法）。
- * 放大後自己又拉過寬度：下次放大到那個寬度。進表格分頁之前本來就夠寬：不放大，離開也不縮。
+ * 放大後自己又拉過寬度：下次放大到那個寬度。進表格分頁之前本來就夠寬：不用放大，離開一樣縮回窄的寬度。
  * 放大前的大小存起來，重新載入外掛、重開 Illustrator 之後離開表格分頁一樣縮得回去。 */
 (function () {
   'use strict';
@@ -55,6 +55,11 @@
     }
   }
 
+  // 縮回去的寬度：上次窄的時候多寬，不知道就用預設
+  function narrow() { return st.base && st.base.w < WIDE ? st.base.w : NARROW; }
+  // 已經是寬的：當作從窄的放大過來
+  function wide() { return { w0: narrow(), h0: window.innerHeight, w1: window.innerWidth, h1: window.innerHeight }; }
+
   function grow(cb) {
     var w0 = window.innerWidth, h0 = window.innerHeight, b = st.base;
     if (b && Math.abs(w0 - b.w) <= 6) w0 = b.w;
@@ -64,7 +69,7 @@
       save();
       cb();
     }
-    if (w0 >= WIDE) { done(); return; }
+    if (w0 >= WIDE) { st.width = w0; st.on = wide(); save(); cb(); return; }
     resizeTo(st.width || FIRST, h0, false, function () {
       if (window.innerWidth < w0 + 6 && !told) {   // 說一次就好
         told = true;
@@ -75,7 +80,7 @@
   }
 
   function shrink(cb) {
-    var o = st.on, w = window.innerWidth, h = window.innerHeight;
+    var o = st.on || wide(), w = window.innerWidth, h = window.innerHeight;
     st.on = null;
     if (o.w1 > o.w0 + 6 && w >= WIDE && Math.abs(w - o.w1) > 6) st.width = w;      // 放大之後自己拉過
     st.base = { w: o.w0, h: Math.abs(h - o.h1) > 6 ? h : o.h0 };
@@ -88,7 +93,7 @@
   function apply() {
     if (busy) { again = true; return; }
     if (window.innerWidth < 100) return;           // 面板收合成圖示
-    var job = tab === 'table' ? (st.on ? null : grow) : (st.on ? shrink : null);
+    var job = tab === 'table' ? (st.on ? null : grow) : (st.on || window.innerWidth >= WIDE ? shrink : null);
     if (!job) return;
     busy = true;
     job(function () {
@@ -106,7 +111,7 @@
     if (tab === 'table') {
       var w = window.innerWidth;
       if (w < WIDE) st.on = null;
-      else if (!st.on) { st.on = { w0: NARROW, h0: window.innerHeight, w1: w, h1: window.innerHeight }; save(); }
+      else if (!st.on) { st.on = wide(); save(); }
     } else if (st.on && window.innerWidth < WIDE) st.on = null;
     apply();
   }, 400);
