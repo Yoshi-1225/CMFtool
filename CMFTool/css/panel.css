@@ -10,15 +10,17 @@
   --line-soft: #3a3a3a;
   --accent: #2680eb;
   --accent-fg: #ffffff;
-  --paper: #e4e4e4;        /* 標註的圖：像白紙，顏色看起來跟工作區上一樣 */
+  --paper: #ffffff;        /* 標註的圖：像白紙，顏色看起來跟工作區上一樣 */
   --pop: #3c3c3c;          /* 浮出來的設定 */
   --raise: #4a4a4a;        /* 選到的分段（分頁、類型）：比背景亮、浮起來 */
   --surface: rgba(255, 255, 255, .05);      /* 按鈕的底 */
   --surface-hi: rgba(255, 255, 255, .09);
   --ring: rgba(38, 128, 235, .35);          /* 焦點外圈 */
   --r-field: 6px; --r-ctl: 8px; --r-card: 14px;
-  --paper-prod: #c4c4c4;
   --hover: rgba(255, 255, 255, .05);
+  --card: #3b3b3b;         /* 樣式的卡片 */
+  --hair: rgba(255, 255, 255, .07);         /* 卡片裡的分隔線 */
+  --track: rgba(255, 255, 255, .16);        /* 滑桿、開關 */
   --warn: #e0a43a;
   --error: #e5675f;
 }
@@ -28,13 +30,14 @@
   --field: #fafafa;
   --line: #c4c4c4;
   --line-soft: #dadada;
-  --paper: #ffffff;
-  --paper-prod: #d8d8d8;
   --pop: #ffffff;
   --raise: #ffffff;
   --surface: rgba(0, 0, 0, .04);
   --surface-hi: rgba(0, 0, 0, .08);
   --hover: rgba(0, 0, 0, .05);
+  --card: #ffffff;
+  --hair: rgba(0, 0, 0, .08);
+  --track: rgba(0, 0, 0, .18);
   --warn: #9a6200;
   --error: #c42b1c;
 }
@@ -222,7 +225,7 @@ summary .count { font-weight: 400; color: var(--muted); }
 .sub { margin: 10px 0 2px; color: var(--muted); font-size: 10px; letter-spacing: .04em; }
 
 /* ---------- 標註分頁 ---------- */
-/* 樣式的圖（標註、尺寸分頁共用）：點圖上的部位移到「細部調整」裡它的設定，左右拖曳改大小
+/* 樣式的圖（標註、尺寸分頁共用）：點圖上的部位移到「細節」裡它的設定，左右拖曳改大小
    （js/stylebox.js；標註的圖在 js/callout.js 的 figure，尺寸的在 js/dimension.js 的 dimFigure） */
 .fig-wrap { margin: 8px 0 6px; }
 .cfig {
@@ -231,7 +234,9 @@ summary .count { font-weight: 400; color: var(--muted); }
 }
 .light .cfig { box-shadow: 0 0 0 1px var(--line-soft), 0 4px 14px rgba(0, 0, 0, .06); }
 .cfig svg { display: block; width: 100%; height: auto; }
-.cfig .prod { fill: var(--paper-prod); }
+.cfig .prod { fill: #f5f6f8; stroke: #d3d7dd; stroke-width: 1; }   /* 產品：淡淡的線稿，看得清楚上面的標註 */
+.cfig.inv { background: #2b2e33; }                                 /* 標註是白色、淺色的：底換成深的才看得到 */
+.cfig.inv .prod { fill: #353940; stroke: #575d66; }
 .cfig [data-part] { cursor: pointer; }
 .cfig [data-scrub-for] { cursor: ew-resize; }   /* 可以左右拖曳改大小 */
 /* 只有點擊範圍（.hit）收滑鼠：文字的字框比字高，會蓋到旁邊的線 */
@@ -252,13 +257,13 @@ summary .count { font-weight: 400; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .cfig .hl, .cfig .ghost { transition: none; } }
 
 /* 示範框左上角：切換示範的物件（尺寸分頁：矩形、圓）。圖是白紙的顏色，深色介面也一樣 */
-.fig-mode { position: absolute; left: 8px; top: 8px; display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(0, 0, 0, .07); }
+.fig-mode { position: absolute; left: 8px; top: 8px; display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(120, 128, 140, .13); }
 .fm { display: grid; place-items: center; width: 28px; height: 22px; border-radius: 999px; color: #707070; cursor: pointer; }
 .fm:hover { color: #303030; }
 .fm svg { width: 15px; height: 15px; }
 .tgl-in:checked + .fm { color: #1f1f1f; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
 .tgl-in:focus-visible + .fm { box-shadow: 0 0 0 2px var(--ring); }
-/* 細部調整：點圖上的部位時，那一組亮一下 */
+/* 細節：點圖上的部位時，那一組亮一下 */
 .more { border-top: 0; padding: 4px 0 2px; }
 .more > summary { font-weight: 400; color: var(--muted); }
 .more > summary:hover { color: var(--fg); }
@@ -267,9 +272,104 @@ summary .count { font-weight: 400; color: var(--muted); }
 [data-pane].flash { background: rgba(38, 128, 235, .14); box-shadow: 0 0 0 4px rgba(38, 128, 235, .14); }
 .links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 4px; }
 
-.addopts { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; margin-top: 6px; }
-.addopts .check { margin: 0; }
 #btnFinish { width: 100%; margin-top: 6px; }
+
+/* ---------- 樣式的卡片：上面是圖，下面一列一項，欄位不畫框 ---------- */
+.card { max-width: 420px; margin: 8px 0 10px; padding: 0 12px; background: var(--card); border-radius: var(--r-card); }
+.light .card { box-shadow: 0 0 0 1px var(--line-soft); }
+.card .fig-wrap { margin: 0 -6px 4px; padding-top: 6px; }
+.card .cfig { border-radius: 9px; box-shadow: none; }
+.light .card .cfig { box-shadow: inset 0 0 0 1px var(--hair); }
+.stage { position: relative; max-width: 212px; margin: 0 auto; }
+.pill {
+  position: absolute; right: 8px; top: 8px; z-index: 1; height: 22px; padding: 0 9px;
+  border: 0; border-radius: 999px; background: rgba(120, 128, 140, .13); color: #6a6f77;
+  font: inherit; font-size: 10px; cursor: pointer; transition: background-color .15s, color .15s;
+}
+.pill:hover { background: rgba(120, 128, 140, .24); color: #1f1f1f; }
+.inv .pill { color: #b9bec6; }
+.inv .pill:hover { color: #fff; }
+
+.card .row, .sw { min-height: 36px; margin: 0; gap: 10px; }
+.card .row { grid-template-columns: auto minmax(0, 1fr); }
+.card .row > label:first-child { color: var(--fg); white-space: nowrap; }
+.card .row > :last-child { justify-self: end; max-width: 100%; }
+.card .row + .row, .card .row + [data-pane] > .row:first-child, .card .sw + .row, .card .row + .sw, .card .sw + .sw, .card .row + .more,
+.card [data-pane] + [data-pane] > .row:first-child, #badgeRows > .row, .card [data-pane] > .sub + .row { border-top: 1px solid var(--hair); }
+.card .row > .seg, .card .row > div > .seg { width: 176px; }
+.card .pair { align-items: center; justify-content: flex-end; gap: 6px; }
+.card .pair > * { flex: 0 1 auto; }
+
+.card select {
+  -webkit-appearance: none; appearance: none; width: auto; max-width: 100%; height: 26px; padding: 0 18px 0 8px;
+  border-color: transparent; background: none; text-align: right; text-align-last: right; text-overflow: ellipsis; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
+  background-size: 4px 4px; background-repeat: no-repeat; background-position: right 9px top 11px, right 5px top 11px;
+}
+.card select option { background: var(--field); color: var(--fg); }
+.card select:hover { background-color: var(--surface); }
+.card #fontStyle:disabled, .card #dimFontStyle:disabled { display: none; }
+.card input[type=number], .card input[type=text] {
+  height: 26px; border-color: transparent; background: var(--surface); text-align: right;
+}
+.light .card input[type=number], .light .card input[type=text] { background: rgba(0, 0, 0, .05); }
+.card .more input[type=number], .card .unit-field { width: 58px; }
+.card .more input[type=text] { width: 76px; }
+.card .unit-field input { width: 100%; padding-right: 20px; }
+.card input:focus, .card select:focus { border-color: var(--accent); }
+
+.sizer { display: flex; align-items: center; gap: 10px; }
+.sizer input[type=range] {
+  -webkit-appearance: none; appearance: none; width: 116px; height: 4px; margin: 0; border-radius: 2px; background: var(--track); cursor: pointer;
+}
+.sizer input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .2), 0 1px 4px rgba(0, 0, 0, .35);
+}
+.sizer input[type=range]:focus { outline: none; }
+.sizer input[type=range]:focus::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--ring), 0 1px 4px rgba(0, 0, 0, .35); }
+
+.swatches { display: flex; align-items: center; gap: 8px; }
+.cdot, .card input[type=color] {
+  flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(128, 128, 128, .45);
+}
+.cdot.on, .card input[type=color].on, .cdot:focus-visible { box-shadow: inset 0 0 0 1px rgba(128, 128, 128, .45), 0 0 0 2px var(--card), 0 0 0 3.5px var(--accent); }
+.card input[type=color] { overflow: hidden; background: none; }
+.card input[type=color]::-webkit-color-swatch { border-radius: 50%; border: 1px solid rgba(128, 128, 128, .45); }
+.card input[type=color].custom { padding: 3px; background: linear-gradient(135deg, #f2564b, #f5b942, #4cc38a, #3f8cff, #b062f0); box-shadow: none; }
+.card input[type=color].custom.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--accent); }
+.card .colorbox { align-items: center; gap: 4px; }
+.card .colorbox input[type=color] { flex: none; }
+.card .pick { flex-basis: 22px; height: 22px; background: none; border-color: transparent; border-radius: 50%; }
+.card .pick:hover { background: var(--surface-hi); }
+.card .pick.active { background: var(--accent); }
+
+/* 開關 */
+.sw { display: flex; align-items: center; justify-content: space-between; max-width: 420px; cursor: pointer; }
+.card + .grid2 { max-width: 420px; }
+.grid2 + .sw { padding: 0 2px; margin-top: 4px; }
+.sw input {
+  -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 30px; height: 18px; margin: 0;
+  border-radius: 9px; background: var(--track); cursor: pointer; transition: background-color .15s;
+}
+.sw input::after {
+  content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .15s;
+}
+.sw input:checked { background: var(--accent); }
+.sw input:checked::after { transform: translateX(12px); }
+.sw input:focus { outline: none; }
+.sw input:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+@media (prefers-reduced-motion: reduce) { .sw input, .sw input::after { transition: none; } }
+
+.card .more { padding: 0; }
+.card .more > summary { min-height: 36px; margin: 0; color: var(--fg); flex-direction: row-reverse; justify-content: space-between; }
+.card .more > summary::before { margin: 0 6px 0 0; }
+.card .more[open] { padding-bottom: 10px; }
+.card .more .sub { margin: 14px 0 2px; }
+.card .more .links { margin: 12px 0 2px; padding-top: 10px; border-top: 1px solid var(--hair); }
+.card .more .link { margin: 0; }
+.card .hint { margin: 2px 0 6px; }
 
 .colorbox { display: flex; gap: 2px; min-width: 0; }
 .colorbox input[type=color] { flex: 1; min-width: 0; }

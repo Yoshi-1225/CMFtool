@@ -364,12 +364,10 @@ $.global.CMF = (function () {
 
     // ---------- 互動新增 ----------
     // 面板按「新增」後切到鋼筆工具，鋼筆本身就有預覽線。
-    // 面板每 200ms 呼叫 pollAdd，依線條模式判斷何時完成：
-    //   straight：2 個錨點完成
-    //   elbow   ：3 個錨點完成
-    //   free    ：一直加點，按「完成這條線」/ 快捷鍵，或路徑被取消選取時完成
+    // 左鍵一直加點，按右鍵、Enter、Esc（js/endkeys.js）、「完成這條線」或快捷鍵時，面板呼叫 finishFree 完成；
+    // 面板每 200ms 呼叫 pollAdd，記住正在畫的是哪一條，路徑被取消選取時也算完成。
     //
-    // 自由折線畫線過程中「完全不修改路徑」（改名稱等動作會干擾鋼筆），
+    // 畫線過程中「完全不修改路徑」（改名稱等動作會干擾鋼筆），
     // 改用第一個錨點的座標當指紋來辨認這條線。
     var pendingFP = null; // { x, y, layer }
 
@@ -422,10 +420,9 @@ $.global.CMF = (function () {
     function pollAdd(styleStr) {
         try {
             if (app.documents.length === 0) { pendingFP = null; return res(true, "", null, "idle"); }
-            var d = app.activeDocument, o = parse(styleStr), mode = o.lineMode || "straight";
-            var sel = d.selection;
+            var d = app.activeDocument, sel = d.selection;
 
-            if (mode === "free" && pendingFP) {
+            if (pendingFP) {
                 // 還選取著同一條線 = 還在畫
                 if (sel && sel.length === 1 && matchFP(sel[0])) return res(true, "", null, "drawing");
                 // 不再被選取 = Ctrl/⌘ + 點空白處結束了
@@ -438,23 +435,15 @@ $.global.CMF = (function () {
             if (!sel || sel.length !== 1) return res(true, "", null, "idle");
             var it = sel[0];
             if (it.typename !== "PathItem" || it.closed || isCallout(it.parent)) return res(true, "", null, "idle");
-            var cnt = it.pathPoints.length;
-
-            if (mode === "free") {
-                if (cnt >= 2) {
-                    var a = it.pathPoints[0].anchor;
-                    pendingFP = { x: a[0], y: a[1], layer: it.layer };
-                }
-                return res(true, "", null, "drawing");
+            if (it.pathPoints.length >= 2) {
+                var a = it.pathPoints[0].anchor;
+                pendingFP = { x: a[0], y: a[1], layer: it.layer };
             }
-
-            var need = mode === "elbow" ? 3 : 2;
-            if (cnt < need) return res(true, "", null, "drawing");
-            return doneRes(finalize(d, it, styleStr));
+            return res(true, "", null, "drawing");
         } catch (e) { pendingFP = null; return res(false, e.message, null, "error"); }
     }
 
-    // 自由折線：「完成這條線」按鈕 / 快捷鍵
+    // 完成正在畫的線
     function finishFree(styleStr) {
         try {
             var d = getDoc(), p = findPending(d), sel = d.selection;
@@ -467,7 +456,7 @@ $.global.CMF = (function () {
         } catch (e) { pendingFP = null; return res(false, e.message, null, "error"); }
     }
 
-    // keepTool：不切回選取工具；styleStr：自由折線結束時，把畫到一半的線也完成
+    // keepTool：不切回選取工具；styleStr：把畫到一半的線也完成
     function endAdd(keepTool, styleStr) {
         try {
             var msg = "已結束新增", next = null;
@@ -489,7 +478,7 @@ $.global.CMF = (function () {
         } catch (e) { pendingFP = null; return res(false, e.message); }
     }
 
-    // ---------- 轉換已畫好的線 ----------
+    // ---------- 轉換已畫好的線（面板沒有按鈕了，留給快捷鍵腳本） ----------
     function convert(styleStr) {
         try {
             var d = getDoc(), o = parse(styleStr), sel = d.selection, lines = [], i;
@@ -541,23 +530,6 @@ $.global.CMF = (function () {
             });
             d.selection = null;
             return res(true, "已依圖上的位置排序 1–" + (next - 1), next);
-        } catch (e) { return res(false, e.message); }
-    }
-
-    function setNumber(optStr) {
-        try {
-            var d = getDoc(), o = parse(optStr), cs = selectedCallouts(d), made = [], i;
-            if (cs.length === 0) return res(false, "請先選取標註");
-            var n = parseInt(o.num, 10);
-            if (!(n > 0)) return res(false, "編號需為正整數");
-            // 這個編號已經對應某個物件時，選取的標註也改成對應它
-            var others = calloutsWithNumber(d, n), key;
-            for (i = 0; i < others.length; i++) {
-                if (!contains(cs, others[i]) && noteParts(others[i]).key) { key = noteParts(others[i]).key; break; }
-            }
-            for (i = 0; i < cs.length; i++) made.push(rebuild(d, cs[i], n, noteParts(cs[i]).style, key));
-            d.selection = made;
-            return res(true, "已將 " + made.length + " 個標註改成 " + n);
         } catch (e) { return res(false, e.message); }
     }
 
@@ -2162,7 +2134,6 @@ $.global.CMF = (function () {
         finishFree: finishFree,
         convert: convert,
         renumber: renumber,
-        setNumber: setNumber,
         listNumbers: listNumbers,
         selectNumber: selectNumber,
         syncAll: syncAll,

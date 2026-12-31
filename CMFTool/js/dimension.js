@@ -326,7 +326,8 @@
   var box = App.styleBox({
     svg: $('dimPreview'), more: $('dimStyleMore'),
     size: { input: $('dimMainSize'), main: $('dimFontSize'),
-      fields: ['dimLineWidth', 'dimEndSize', 'dimTextGap', 'dimBreakGap', 'dimExtGap', 'dimExtOver', 'dimLeader'].map($) },
+      ratio: { dimLineWidth: 0.0625, dimEndSize: 0.5, dimTextGap: 0.25, dimBreakGap: 0.3, dimExtGap: 0.25, dimExtOver: 0.25, dimLeader: 1.5, dimOffset: 1.75 } },
+    reset: $('btnDimReset'),
     color: { input: $('dimMainColor'), main: $('dimLineColor'), set: function (c) { $('dimTextColor').value = $('dimLineColor').value = c; } }
   });
 
@@ -549,7 +550,7 @@
     drawnRad = f.mode || null;
     // 拖曳改哪個欄位：[欄位 id, 顯示的名稱, 單位]；端點「無」、不畫延伸線時不能拖
     var size = {
-      text: ['dimFontSize', '字級', 'pt'],
+      text: ['dimMainSize', '文字大小', 'pt'],
       line: ['dimLineWidth', '線寬', 'pt'],
       end: s.end === 'none' ? null : ['dimEndSize', '端點大小', 'pt'],
       ext: s.extLine === 'none' ? null : ['dimExtGap', '延伸線留空', 'pt']
@@ -712,16 +713,14 @@
   var SIZE_FIELDS = ['dimFontSize', 'dimLineWidth', 'dimEndSize', 'dimTextGap', 'dimBreakGap', 'dimExtGap', 'dimExtOver', 'dimLeader', 'dimOffset',
     'dimAutoBase'];
 
-  // 「大小改回預設」：這些大小改回預設值（index.html 寫的值），顏色、字體、數字格式、標法不動。
+  // 「恢復建議比例」：線寬、端點、間距、引線、距離改回跟文字大小相配的，其他不動。
   // 跟改其他樣式一樣：存起來，勾了「改了就馬上套用到選取的尺寸」就套用到選取的尺寸
-  function resetSizes() {
-    SIZE_FIELDS.forEach(function (id) { var el = $(id); el.value = el.defaultValue; });
+  $('btnDimReset').addEventListener('click', function () {
+    box.fit();
     changed();
     scheduleApply();
-    App.setStatus('大小改回預設：字級 ' + $('dimFontSize').value + '、線寬 ' + $('dimLineWidth').value + '、端點 ' + $('dimEndSize').value +
-      '、距離 ' + $('dimOffset').value + ' pt');
-  }
-  $('btnDimReset').addEventListener('click', resetSizes);
+    App.setStatus('線寬、端點、間距已照文字大小調好');
+  });
   function scaleSize(s) {
     SIZE_FIELDS.forEach(function (id) {
       var el = $(id);
@@ -739,6 +738,7 @@
   }
 
   load();
+  box.once();
   try { figMode = localStorage.getItem(FIG_KEY) === 'circle' ? 'circle' : 'rect'; } catch (e) {}
   $('dimFigRect').checked = figMode === 'rect';
   $('dimFigCircle').checked = figMode === 'circle';

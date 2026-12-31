@@ -26,15 +26,6 @@
 <!-- ==================== 標註 ==================== -->
 <section class="page" id="page-callout" role="tabpanel">
   <button class="add" id="btnAdd">新增標註</button>
-  <div class="addopts">
-    <select id="lineMode" aria-label="線條模式" title="直線：點 2 下　折線：點 3 下　自由折線：按「完成這條線」結束">
-      <option value="straight">直線</option>
-      <option value="elbow">折線</option>
-      <option value="free">自由折線</option>
-    </select>
-    <label class="check" title="完成一條後繼續畫下一條"><input type="checkbox" id="continuous">連續</label>
-    <button class="link" id="btnConvert" title="把選取的線段轉成標註（從產品畫向編號位置）">轉換線段</button>
-  </div>
   <button class="btn strong hidden" id="btnFinish">完成這條線</button>
 
   <div class="sect">
@@ -58,21 +49,24 @@
     </div>
   </div>
 
-  <details data-key="numset">
-    <summary>修正、轉換線段</summary>
-    <div class="row">
-      <label for="reassign">改標成</label>
-      <select id="reassign" title="標錯零件時：先在工作區選取標註，再選正確的零件"></select>
-    </div>
-    <label class="check"><input type="checkbox" id="sameNumber">轉換多條線時算同一個零件</label>
-  </details>
-
-  <!-- 樣式：常用的直接調，其餘在「細部調整」（js/stylebox.js；圖由 js/callout.js 畫） -->
+  <!-- 樣式：常用的直接調，其餘在「細節」（js/stylebox.js；圖由 js/callout.js 畫） -->
   <details data-key="style">
     <summary>樣式</summary>
+    <div class="card">
     <div class="fig-wrap"><div class="cfig">
+      <button class="pill" id="btnPickStyle" type="button" title="選取一個標註後按這裡：下面的設定改成跟它一樣">吸取樣式</button>
       <svg id="preview" viewBox="0 0 240 96" role="group" aria-label="標註的樣式"></svg>
     </div></div>
+    <div class="row">
+      <label for="mainSize">文字大小</label>
+      <div class="sizer"><div class="unit-field">
+        <input type="number" id="mainSize" min="1" step="1" value="10" title="整個標註一起放大縮小：字級 (pt)，圓圈、線寬、端點照同樣的比例變">
+        <span class="unit">pt</span>
+      </div></div>
+    </div>
+
+    <details class="more" id="styleMore" data-key="styleFine">
+      <summary>細節</summary>
     <div class="row">
       <label>編號</label>
       <div class="seg" id="lookSeg" role="group" aria-label="編號的樣子">
@@ -104,14 +98,7 @@
     </div>
     <div class="row">
       <label for="mainColor">顏色</label>
-      <input type="color" id="mainColor" value="#2b7bd6" title="圓圈和引線的顏色；圓圈裡的數字自動用看得清楚的黑或白">
-    </div>
-    <div class="row">
-      <label for="mainSize">大小</label>
-      <div class="unit-field">
-        <input type="number" id="mainSize" min="1" step="1" value="10" title="整個標註一起放大縮小：字級 (pt)，圓圈、線寬、端點照同樣的比例變">
-        <span class="unit">pt</span>
-      </div>
+      <div class="swatches"><input type="color" id="mainColor" value="#2b7bd6" title="圓圈和引線的顏色；圓圈裡的數字自動用看得清楚的黑或白"></div>
     </div>
     <div class="row">
       <label for="fontFamily">字體</label>
@@ -124,14 +111,11 @@
       </div>
       <input type="hidden" id="fontName">
     </div>
-
-    <details class="more" id="styleMore" data-key="styleMore">
-      <summary>細部調整</summary>
       <div data-pane="text">
         <div class="row">
-          <label for="fontSize">數字</label>
+          <label for="textColor">數字顏色</label>
           <div class="pair">
-            <input type="number" id="fontSize" min="1" step="0.5" value="10" title="只改數字的字級 (pt)">
+            <input type="number" id="fontSize" min="1" step="0.5" value="10" hidden>
             <input type="color" id="textColor" value="#000000" title="數字的顏色">
             <input type="color" id="badgeTextColor" value="#ffffff" title="圓圈裡的數字顏色">
           </div>
@@ -175,20 +159,21 @@
           <input type="number" id="endSize" min="0.5" step="0.5" value="2.5" title="端點大小 (pt)">
         </div>
       </div>
-      <button class="link" id="btnReset" type="button" title="字級、圓圈、線寬、端點大小、間距改回預設值；顏色、字體和樣子不變">大小改回預設</button>
+      <div class="links">
+        <button class="link" id="btnReset" type="button" title="線寬、圓圈、端點、間距改回跟文字大小相配的比例；文字大小、顏色、字體不變">恢復建議比例</button>
+        <button class="link" id="btnRelayout" title="用直接選取工具移動線條錨點後，讓編號重新對齊">重新對齊編號</button>
+        <button class="link" id="btnSelectAll" title="選取文件裡所有的標註">選取全部</button>
+        <button class="link" id="btnToggle" title="顯示或隱藏標註的圖層">顯示／隱藏</button>
+      </div>
     </details>
 
-    <div class="grid2 mt">
+    </div>
+
+    <div class="grid2">
       <button class="btn" id="btnRestyle" title="只把選取的標註改成這個樣式">套用到選取</button>
       <button class="btn" id="btnSync" title="工作區裡的標註都改成這個樣式；工作區外面的不動">套用到全部</button>
     </div>
-    <label class="check" title="改了樣式，工作區裡的標註馬上跟著改"><input type="checkbox" id="autoSync">改了就馬上套用到全部</label>
-    <div class="links">
-      <button class="link" id="btnPickStyle" title="選取一個標註後按這裡：上面的設定改成跟它一樣">吸取樣式</button>
-      <button class="link" id="btnRelayout" title="用直接選取工具移動線條錨點後，讓編號重新對齊">重新對齊編號</button>
-      <button class="link" id="btnSelectAll" title="選取文件裡所有的標註">選取全部</button>
-      <button class="link" id="btnToggle" title="顯示或隱藏標註的圖層">顯示／隱藏</button>
-    </div>
+    <label class="sw" title="改了樣式，工作區裡的標註馬上跟著改">改了就馬上套用到全部<input type="checkbox" id="autoSync"></label>
   </details>
 
 </section>
@@ -220,17 +205,14 @@
     <button class="go" id="btnDimAdd" title="標尺寸：照選好的類型和位置，標註選取的物件" aria-label="標尺寸"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="11" width="16" height="16" rx="1.5"/><path d="M5 6h16M5 4v4M21 4v4M26 11v16M24 11h4M24 27h4"/></svg></button>
   </div>
   <!-- 示範框：照目前的樣式畫一個尺寸，左上角切換標矩形（寬、高）或標圓（直徑）。點文字、尺寸線、端點、延伸線，
-       打開那個部位的設定卡片，跟標註的圖一樣（js/dimension.js 畫圖，js/stylebox.js 開關卡片）。
+       打開「細節」裡那個部位的設定（js/dimension.js 畫圖）。
        矩形四邊的圓點（#dimPad）選寬高標在哪一邊，位置由 js/dimension.js 照畫出來的矩形放 -->
+  <div class="card">
   <div class="fig-wrap">
     <div class="cfig">
+      <button class="pill" id="btnDimPickStyle" type="button" title="選取一個尺寸後按這裡：下面的設定改成跟它一樣">吸取樣式</button>
+      <div class="stage">
       <svg id="dimPreview" viewBox="0 0 240 240" role="group" aria-label="尺寸的樣式：點圖上的文字、尺寸線、端點或延伸線，打開它的設定"></svg>
-      <div class="fig-mode" role="radiogroup" aria-label="示範標哪一種">
-        <input type="radio" class="tgl-in" name="dimFig" id="dimFigRect" value="rect" checked>
-        <label class="fm" for="dimFigRect" title="示範標矩形：寬度、高度"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2.5" y="5.5" width="11" height="8" rx=".8"/><path d="M2.5 2.5h11M2.5 1.5v2M13.5 1.5v2"/></svg></label>
-        <input type="radio" class="tgl-in" name="dimFig" id="dimFigCircle" value="circle">
-        <label class="fm" for="dimFigCircle" title="示範標圓：直徑"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle cx="6.5" cy="9.5" r="5"/><path d="M10 6 12.5 3.5H15.5"/></svg></label>
-      </div>
       <div class="pad" id="dimPad" role="group" aria-label="寬高標在哪一邊（可以多選）">
         <input type="checkbox" class="tgl-in" id="dimPosTop" checked>
         <label class="dot up" for="dimPosTop" title="寬度標在上方" aria-label="上"></label>
@@ -241,10 +223,27 @@
         <input type="checkbox" class="tgl-in" id="dimPosBottom">
         <label class="dot down" for="dimPosBottom" title="寬度標在下方" aria-label="下"></label>
       </div>
+      </div>
+      <div class="fig-mode" role="radiogroup" aria-label="示範標哪一種">
+        <input type="radio" class="tgl-in" name="dimFig" id="dimFigRect" value="rect" checked>
+        <label class="fm" for="dimFigRect" title="示範標矩形：寬度、高度"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2.5" y="5.5" width="11" height="8" rx=".8"/><path d="M2.5 2.5h11M2.5 1.5v2M13.5 1.5v2"/></svg></label>
+        <input type="radio" class="tgl-in" name="dimFig" id="dimFigCircle" value="circle">
+        <label class="fm" for="dimFigCircle" title="示範標圓：直徑"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle cx="6.5" cy="9.5" r="5"/><path d="M10 6 12.5 3.5H15.5"/></svg></label>
+      </div>
     </div>
   </div>
 
-  <!-- 樣式：常用的直接調，其餘在「細部調整」（js/stylebox.js） -->
+  <!-- 樣式：常用的直接調，其餘在「細節」（js/stylebox.js） -->
+  <div class="row">
+    <label for="dimMainSize">文字大小</label>
+    <div class="sizer"><div class="unit-field">
+      <input type="number" id="dimMainSize" min="1" step="1" value="8" title="整個尺寸一起放大縮小：字級 (pt)，線寬、箭頭、間距照同樣的比例變">
+      <span class="unit">pt</span>
+    </div></div>
+  </div>
+
+  <details class="more" id="dimStyleMore" data-key="dimStyleFine">
+    <summary>細節</summary>
   <div class="row">
     <label>端點</label>
     <div><select id="dimEndStyle">
@@ -257,14 +256,7 @@
   </div>
   <div class="row">
     <label for="dimMainColor">顏色</label>
-    <input type="color" id="dimMainColor" value="#000000" title="數字和線條的顏色">
-  </div>
-  <div class="row">
-    <label for="dimMainSize">大小</label>
-    <div class="unit-field">
-      <input type="number" id="dimMainSize" min="1" step="1" value="8" title="整個尺寸一起放大縮小：字級 (pt)，線寬、箭頭、間距照同樣的比例變">
-      <span class="unit">pt</span>
-    </div>
+    <div class="swatches"><input type="color" id="dimMainColor" value="#000000" title="數字和線條的顏色"></div>
   </div>
   <div class="row">
     <label for="dimFontFamily">字體</label>
@@ -278,7 +270,7 @@
     <input type="hidden" id="dimFontName">
   </div>
   <div class="row">
-    <label for="dimUnit">數字</label>
+    <label for="dimUnit">單位</label>
     <div class="pair">
       <select id="dimUnit" title="單位">
               <option value="mm">mm</option>
@@ -294,18 +286,14 @@
               <option value="2">0.01</option>
               <option value="3">0.001</option>
             </select>
-      <label class="check" title="數字後面加單位"><input type="checkbox" id="dimShowUnit" checked>加單位</label>
     </div>
   </div>
-
-  <details class="more" id="dimStyleMore" data-key="dimStyleMore">
-    <summary>細部調整</summary>
     <div data-pane="text">
       <div class="sub">文字</div>
         <div class="row">
-          <label for="dimFontSize">字級</label>
+          <label for="dimTextColor">文字顏色</label>
           <div class="pair">
-            <input type="number" id="dimFontSize" min="1" step="0.5" value="8" title="字級 (pt)">
+            <input type="number" id="dimFontSize" min="1" step="0.5" value="8" hidden>
             <input type="color" id="dimTextColor" value="#000000" title="文字顏色">
           </div>
         </div>
@@ -348,6 +336,7 @@
             <input type="text" id="dimSuffix" placeholder="後綴 &#xB1;0.1" spellcheck="false" autocomplete="off" title="加在數字（和單位）後面的文字，例如公差 ±0.1、(參考)">
           </div>
         </div>
+        <label class="sw" title="數字後面加單位">數字後面加單位<input type="checkbox" id="dimShowUnit" checked></label>
         <div class="row">
           <label for="dimRatio">圖面比例</label>
           <input type="text" id="dimRatio" value="1:1" spellcheck="false" autocomplete="off" data-ime="off"
@@ -440,31 +429,33 @@
             </select>
           </div>
         </div>
-        <label class="check" title="半徑畫在圓裡面或穿過圓心時，在圓心畫一個十字"><input type="checkbox" id="dimCenterMark" checked>半徑的圓心畫十字</label>
+        <label class="sw" title="半徑畫在圓裡面或穿過圓心時，在圓心畫一個十字">半徑的圓心畫十字<input type="checkbox" id="dimCenterMark" checked></label>
     </div>
-    <button class="link" id="btnDimReset" type="button" title="字級、線寬、端點、間距、延伸線、引線、距離和基準改回預設值；顏色、字體、數字格式和標法不變">大小改回預設</button>
+    <div class="sub">量測</div>
+    <label class="sw" title="量到線條的外緣，跟「變形」面板勾「使用預視邊界」一樣；不勾 = 只量形狀（線條中間）">量的時候含線寬<input type="checkbox" id="dimVisible"></label>
+    <label class="sw" title="新增尺寸時，字級、線寬、箭頭跟著量的物件大小等比調整。上面的大小是給「基準」大小的物件用的">依物件大小自動調整<input type="checkbox" id="dimAuto"></label>
+    <div class="row" id="dimAutoRow">
+      <label for="dimAutoBase">基準</label>
+      <div class="unit-field">
+        <input type="number" id="dimAutoBase" min="1" step="10" value="100" title="「樣式」的字級、線寬等適合多大的物件：物件較長的一邊等於這個大小時，照樣式原樣標">
+        <span class="unit">mm</span>
+      </div>
+    </div>
+    <div class="hint" id="dimAutoHint"></div>
+    <div class="links">
+      <button class="link" id="btnDimReset" type="button" title="線寬、圓圈、端點、間距改回跟文字大小相配的比例；文字大小、顏色、字體不變">恢復建議比例</button>
+      <button class="link" id="btnDimSelectAll" title="選取文件裡所有用 CMF Tool 標的尺寸">選取全部</button>
+      <button class="link" id="btnDimToggle" title="顯示或隱藏尺寸的圖層">顯示／隱藏</button>
+    </div>
   </details>
 
-  <div class="grid2 mt">
+  </div>
+
+  <div class="grid2">
     <button class="btn" id="btnDimRestyle" title="只把選取的尺寸改成這個樣式">套用到選取</button>
     <button class="btn" id="btnDimSync" title="工作區裡的尺寸都改成這個樣式，位置不變；工作區外面的不動">套用到全部</button>
   </div>
-  <label class="check" title="選取尺寸之後改樣式、數字或標法，選取的尺寸馬上跟著改"><input type="checkbox" id="dimAutoApply">改了就馬上套用到選取的尺寸</label>
-  <label class="check" title="量到線條的外緣，跟「變形」面板勾「使用預視邊界」一樣；不勾 = 只量形狀（線條中間）"><input type="checkbox" id="dimVisible">量的時候含線寬</label>
-  <label class="check" title="新增尺寸時，字級、線寬、箭頭跟著量的物件大小等比調整。上面的大小是給「基準」大小的物件用的"><input type="checkbox" id="dimAuto">依物件大小自動調整</label>
-  <div class="row" id="dimAutoRow">
-    <label for="dimAutoBase">基準</label>
-    <div class="unit-field">
-      <input type="number" id="dimAutoBase" min="1" step="10" value="100" title="「樣式」的字級、線寬等適合多大的物件：物件較長的一邊等於這個大小時，照樣式原樣標">
-      <span class="unit">mm</span>
-    </div>
-  </div>
-  <div class="hint" id="dimAutoHint"></div>
-  <div class="links">
-    <button class="link" id="btnDimPickStyle" title="選取一個尺寸後按這裡：上面的設定改成跟它一樣">吸取樣式</button>
-    <button class="link" id="btnDimSelectAll" title="選取文件裡所有用 CMF Tool 標的尺寸">選取全部</button>
-    <button class="link" id="btnDimToggle" title="顯示或隱藏尺寸的圖層">顯示／隱藏</button>
-  </div>
+  <label class="sw" title="選取尺寸之後改樣式、數字或標法，選取的尺寸馬上跟著改">改了就馬上套用到選取的尺寸<input type="checkbox" id="dimAutoApply"></label>
 
 </section>
 
@@ -699,6 +690,7 @@
 <script src="js/stylebox.js"></script>
 <script src="js/dragrows.js"></script>
 <script src="js/excel.js"></script>
+<script src="js/endkeys.js"></script>
 <script src="js/callout.js"></script>
 <script src="js/cellselect.js"></script>
 <script src="js/cmftable.js"></script>

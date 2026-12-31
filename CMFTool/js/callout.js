@@ -5,12 +5,7 @@
   var KEY = "cmfCalloutSettings";
   var STYLE_FIELDS = ["fontSize", "textColor", "fontName", "badge", "badgeColor", "badgeTextColor", "badgePadding",
     "badgeStrokeWidth", "badgeStrokeColor", "lineWidth", "lineColor", "endStyle", "endSize", "styleName", "styleScale", "gap"];
-  var FIELDS = ["lineMode", "continuous", "sortMode", "sameNumber", "autoSync"].concat(STYLE_FIELDS);
-  var MODE_TIPS = {
-    straight: "點目標點 → 點編號位置",
-    elbow: "點目標點 → 點轉折點 → 點編號位置",
-    free: "左鍵持續加點，按「完成這條線」或快捷鍵完成"
-  };
+  var FIELDS = ["sortMode", "autoSync"].concat(STYLE_FIELDS);
   var $ = function (id) { return document.getElementById(id); };
 
   // ---------- 與 ExtendScript 溝通 ----------
@@ -92,7 +87,7 @@
   }
 
   // ---------- 樣式：常用的設定和標註的圖（js/stylebox.js） ----------
-  // 圖照目前的樣式畫一個標註；點編號、圓圈、引線、端點會移到「細部調整」裡那個部位的設定，按住左右拖曳直接改大小：
+  // 圖照目前的樣式畫一個標註；點編號、圓圈、引線、端點會移到「細節」裡那個部位的設定，按住左右拖曳直接改大小：
   // 編號 = 字級、圓圈 = 內距、引線 = 線寬、端點 = 大小（繪圖樣式 = %）
   var PART_NAMES = { text: "數字", badge: "圓圈", line: "引線", end: "端點" };
   App.segment($("endStyle"));
@@ -129,9 +124,14 @@
     styleChanged();
   });
 
+  function num0(id) { return parseFloat($(id).value) || 0; }
   var box = App.styleBox({
     svg: $("preview"), more: $("styleMore"),
-    size: { input: $("mainSize"), main: $("fontSize"), fields: ["badgePadding", "badgeStrokeWidth", "lineWidth", "endSize", "styleScale", "gap"].map($) },
+    size: { input: $("mainSize"), main: $("fontSize"), ratio: {
+      badgePadding: 0.4, lineWidth: 0.075, endSize: 0.35, gap: 0.2, styleScale: null,
+      badgeStrokeWidth: function () { return num0("badgeStrokeWidth") ? 0.075 : 0; }        // 沒有邊框的維持沒有
+    } },
+    reset: $("btnReset"),
     color: { input: $("mainColor"), main: $("lineColor"), set: function (c) { paintLook(c); } }
   });
 
@@ -158,7 +158,6 @@
     // 編號的顏色：有圓圈底時是圓圈裡的數字顏色
     boxOf("textColor").classList.toggle("hidden", !!o.badge);
     boxOf("badgeTextColor").classList.toggle("hidden", !o.badge);
-    updateFinishButton();
     $("preview").innerHTML = figure(o);
     App.markSeg($("lookSeg"), lookOf(o));
     $("endSize").disabled = o.endStyle === "none" || o.endStyle === "style";
@@ -171,11 +170,11 @@
     var gap = clamp(o.gap * K, 0, 14), pad = clamp(o.badgePadding * K, 0, 10);
     var bsw = o.badgeStrokeWidth > 0 ? clamp(o.badgeStrokeWidth * K, 0.75, 4) : 0;
     // 編號端在右上 → (轉折) → 目標點（落在左下角的產品上）；最大的圓圈也放得下
-    var pts = o.lineMode === "straight" ? [[152, 44], [62, 70]] : [[152, 36], [104, 36], [62, 70]];
+    var pts = [[152, 36], [118, 36], [80, 72]];
     var S = pts[0], S1 = pts[1], E = pts[pts.length - 1], E1 = pts[pts.length - 2];
     // 拖曳改哪個欄位：[欄位 id, 顯示的名稱, 單位]；沒有圓圈底、端點是「無」時不能拖
     var size = {
-      text: ["fontSize", "字級", "pt"],
+      text: ["mainSize", "文字大小", "pt"],
       badge: o.badge ? ["badgePadding", "圓圈內距", "pt"] : null,
       line: ["lineWidth", "線寬", "pt"],
       end: o.endStyle === "style" ? ["styleScale", "繪圖樣式", "%"] : o.endStyle === "none" ? null : ["endSize", "端點大小", "pt"]
@@ -188,7 +187,7 @@
     };
     var xy = function (p) { return p[0].toFixed(2) + "," + p[1].toFixed(2); };
 
-    out.push('<path class="prod" d="M0 48 C 40 48, 84 62, 100 96 L0 96 Z"/>');
+    out.push('<rect class="prod" x="14" y="48" width="98" height="80" rx="18"/><circle class="prod" cx="38" cy="72" r="11"/><circle class="prod" cx="38" cy="72" r="5"/>');
 
     // 引線（箭頭時線縮到箭頭底部，跟 host.jsx 一樣）
     var ux = E[0] - E1[0], uy = E[1] - E1[1], L = Math.sqrt(ux * ux + uy * uy) || 1;
@@ -495,7 +494,6 @@
     // 正在改名稱、選物件時不重畫，避免打字被打斷
     if (box.contains(active) && (active.tagName === "INPUT" || active.tagName === "SELECT")) return;
     renaming = 0;
-    fillReassign(st);
     var top = box.scrollTop;
     box.innerHTML = "";
     if (!st.rows.length) {
@@ -610,16 +608,6 @@
     return sel;
   }
 
-  // 標錯零件：選取的標註改成另一個零件的編號
-  function fillReassign(st) {
-    var sel = $("reassign");
-    if (document.activeElement === sel) return;
-    sel.innerHTML = "";
-    sel.appendChild(option("", "選擇零件…", true));
-    st.rows.forEach(function (r) { sel.appendChild(option(r.n, partLabel(r))); });
-    sel.disabled = !st.rows.length;
-  }
-
   // ---------- 互動新增 ----------
   // target：正在標的零件 { n, once: 標完這個就結束 }；null = 還沒有 CMF 表，編號由 Illustrator 端接下去
   var target = null;
@@ -637,7 +625,7 @@
   function targetLabel(t) { return t.fresh ? "新零件 " + t.n : partLabel(partAt(t.n) || t); }
 
   function addTip() {
-    var tip = MODE_TIPS[$("lineMode").value];
+    var tip = "左鍵一直點下去，" + (keys ? "右鍵、Enter 或 Esc 完成" : "按「完成這條線」完成");
     return target ? targetLabel(target) + "：" + tip : tip;
   }
 
@@ -657,32 +645,43 @@
   function advance(r) {
     var was = target, n = r.next - 1;
     App.table.added(n);
-    if (!$("continuous").checked || (was && was.once)) return false;
+    if (was && was.once) return false;
     target = nextTarget(n);
     renderParts();
     if (was && !was.fresh && target && target.fresh) {
       setStatus(r.msg + "，零件都標好了");
       return null;
     }
-    setStatus(r.msg + (target ? "，接著標 " + addTip() : "，繼續點下一個目標點"));
+    setStatus(r.msg + (target ? "，接著標 " + targetLabel(target) : "，繼續畫下一條") + (keys ? "；再按一次 Esc 結束" : ""));
     return true;
   }
 
-  function updateFinishButton() {
-    $("btnFinish").classList.toggle("hidden", !(adding && $("lineMode").value === "free"));
+  // 右鍵、Enter、Esc（js/endkeys.js）在工作區按得到時不用按鈕
+  var keys = false;
+  function updateFinishButton() { $("btnFinish").classList.toggle("hidden", !adding || keys); }
+
+  // 完成正在畫的線：停在最後點的那一點，換下一個。沒有在畫、只點了一下 = 結束新增
+  var finishing = false;
+  function finishLine() {
+    if (!adding || finishing) return;
+    finishing = true;
+    run("CMF.finishFree(" + q(addSettings()) + ")", function (r) {
+      finishing = false;
+      if (!adding) return;
+      if (!r.ok || !r.next) { stopAdd(false); return; }
+      idleSince = Date.now();
+      afterLine(r);
+    }, true);
   }
 
-  function finishFree() {
-    if (!adding) return;
-    run("CMF.finishFree(" + q(addSettings()) + ")", function (r) {
-      if (!r.ok || !r.next) return;
-      var go = advance(r);
-      if (!go) stopAdd(false, go === null);
-    });
+  function afterLine(r) {
+    var go = advance(r);
+    if (go === false) setStatus(r.msg);
+    if (!go) stopAdd(false, true);
   }
 
   var adding = false, pollTimer = null, polling = false, idleSince = 0;
-  var IDLE_LIMIT = 45000; // 連續模式閒置太久自動結束，避免誤轉換其他線段
+  var IDLE_LIMIT = 45000; // 閒置太久自動結束，避免誤轉換其他線段
 
   // n：標哪個零件，沒寫 = 下一個還沒標的；once：只標一處
   function startAdd(n, once) {
@@ -696,9 +695,16 @@
         if (!r.ok) return;
         adding = true;
         idleSince = Date.now();
+        keys = true;                      // 開好之前先不顯示按鈕，免得閃一下
         updateFinishButton();
         renderParts();
         if (!r.msg) setStatus(addTip());
+        App.endKeys.start(finishLine, function (ok) {
+          if (!adding || keys === ok) return;
+          keys = ok;
+          updateFinishButton();
+          if (!r.msg) setStatus(addTip());
+        });
         clearInterval(pollTimer);
         pollTimer = setInterval(poll, 200);
       });
@@ -710,6 +716,7 @@
     clearInterval(pollTimer);
     pollTimer = null;
     adding = false;
+    App.endKeys.stop();
     updateFinishButton();
     run("CMF.endAdd(" + (keepTool ? "true" : "false") + "," + q(addSettings()) + ")", function (r) {
       if (!quiet) setStatus(r.msg, !r.ok);
@@ -731,12 +738,10 @@
       if (r.state === "error") { setStatus(r.msg, true); stopAdd(true); return; }
       if (r.state === "done") {
         idleSince = Date.now();
-        var go = advance(r);
-        if (go === false) setStatus(r.msg);
-        if (!go) stopAdd(false, true);
+        afterLine(r);
         return;
       }
-      if ($("continuous").checked && Date.now() - idleSince > IDLE_LIMIT) {
+      if (Date.now() - idleSince > IDLE_LIMIT) {
         setStatus("閒置過久，已結束新增");
         stopAdd(true);
       }
@@ -799,23 +804,16 @@
   });
 
   $("btnAdd").addEventListener("click", function () { if (adding) stopAdd(false); else startAdd(); });
-  $("btnFinish").addEventListener("click", finishFree);
+  $("btnFinish").addEventListener("click", finishLine);
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && picking) { stopPick("已取消取色"); return; }
-    if (e.key === "Escape" && adding && document.activeElement.tagName !== "INPUT") stopAdd(false);
+    if ((e.key === "Escape" || e.key === "Enter") && adding && !/INPUT|SELECT|BUTTON/.test(document.activeElement.tagName)) finishLine();
   });
 
-  $("btnConvert").addEventListener("click", function () { callHost("convert", readSettings(), afterAdded); });
   $("btnRenumber").addEventListener("click", function () {
     App.table.flush().then(function () { callHost("renumber", readSettings(), refreshTable); });
   });
   $("btnGaps").addEventListener("click", function () { App.table.compact(); });
-  $("reassign").addEventListener("change", function () {
-    var n = parseInt($("reassign").value, 10);
-    $("reassign").value = "";
-    $("reassign").blur();
-    if (n > 0) App.table.flush().then(function () { callHost("setNumber", { num: n }, refreshTable); });
-  });
   $("btnRefresh").addEventListener("click", refreshTable);
   $("btnLinkExcel").addEventListener("click", function () {
     App.table.showExcel(false);
@@ -838,7 +836,7 @@
 
   if (cep) {
     try { cep.addEventListener("com.cmf.callout.add", function () { if (adding) stopAdd(false); else startAdd(); }); } catch (e) {}
-    try { cep.addEventListener("com.cmf.callout.finish", finishFree); } catch (e) {}
+    try { cep.addEventListener("com.cmf.callout.finish", finishLine); } catch (e) {}
     try { cep.addEventListener("documentAfterActivate", refreshTable); } catch (e) {}
   }
   App.on("theme", renderPreview);
@@ -858,18 +856,16 @@
     saveSettings();
   });
 
-  // 「大小改回預設」：這些大小改回預設值（index.html 寫的值），顏色、字體、圓圈底開關、端點樣式不動。
+  // 「恢復建議比例」：線寬、圓圈、端點、間距改回跟文字大小相配的，其他不動。
   // 跟改其他樣式一樣：存起來，勾了「改了就馬上套用到全部」就同步
   $("btnReset").addEventListener("click", function () {
-    var ring = lookOf(readSettings()) === "ring";
-    SIZE_FIELDS.forEach(function (k) { var el = $(k); el.value = el.defaultValue; });
-    if (ring) $("badgeStrokeWidth").value = $("lineWidth").value;      // 空心圓要有邊框
+    box.fit();
     styleChanged();
-    setStatus("大小改回預設：字級 " + $("fontSize").value + "、線寬 " + $("lineWidth").value + "、端點 " + $("endSize").value +
-      "、圓圈內距 " + $("badgePadding").value + " pt");
+    setStatus("線寬、圓圈、端點、間距已照文字大小調好");
   });
 
   loadSettings(function () {
+    box.once();
     loadFonts(false);
     renderPreview();
     saveSettings();

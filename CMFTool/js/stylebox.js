@@ -1,13 +1,13 @@
 /* CMF Tool — 樣式的設定（標註分頁 js/callout.js、尺寸分頁 js/dimension.js 共用）
  *
- * 常用的幾項直接看得到（端點、顏色、大小、字體），其餘收在「細部調整」。
- *   大小：一個數字（= 字級），線寬、端點、間距⋯ 照同樣的比例一起變；要個別調整的在「細部調整」。
- *   顏色：一個顏色，由分頁決定用在哪些地方。
- * 圖上的部位是 <g data-part="名稱">：點一下，「細部調整」打開並移到那個部位的設定（[data-pane="名稱"]）；
+ * 平常只調「文字大小」：線寬、圓圈、端點、間距照固定的比例（size.ratio）一起變，其餘收在「細節」。
+ *   顏色：常用的幾個色點直接點，最後一個圓是自己選的顏色。
+ *   文字大小：一條滑桿和一個數字；在「細節」裡個別調過的，之後照調過的比例變，按「恢復建議比例」改回來。
+ * 圖上的部位是 <g data-part="名稱">：點一下，「細節」打開並移到那個部位的設定（[data-pane="名稱"]）；
  * 左右拖曳直接改大小（js/numfield.js 的拖曳把手）。鍵盤：Tab 到部位上按 Enter。
  *
- *   var sb = App.styleBox({ svg, more, size: { input, main, fields }, color: { input, main, set } })
- *     more：「細部調整」的 <details>；size.main：字級的欄位；size.fields：跟著等比縮放的欄位；
+ *   var sb = App.styleBox({ svg, more, size: { input, main, ratio }, reset, color: { input, main, set } })
+ *     more：「細節」的 <details>；size.main：字級的欄位；size.ratio：{ 欄位 id: 文字大小的幾倍 }；reset：「恢復建議比例」，比例不一樣時才出現；
  *     color.main：代表目前顏色的欄位；color.set(顏色)：把顏色寫進各個欄位
  *   sb.sync()：欄位的值變了之後呼叫，讓這幾個控制項跟上
  *   App.segment(select)：下拉選單改成一排按鈕（選單留著當資料，改了一樣送出 input、change）
@@ -27,6 +27,8 @@
     tick: icon('<path d="M3 7h19M18 11l6-8"/>'),
     none: icon('<path d="M3 7h19"/>')
   };
+
+  var COLORS = [['#000000', '黑'], ['#8a8a8a', '灰'], ['#ffffff', '白'], ['#2b7bd6', '藍'], ['#e0342b', '紅']];
 
   function fire(el, type) {
     var e = document.createEvent('Event');
@@ -73,8 +75,46 @@
 
   App.styleBox = function (o) {
     var num = function (el) { return parseFloat(el.value) || 0; };
-    var all = [o.size.main].concat(o.size.fields);
+    var ratio = o.size.ratio, all = [o.size.main].concat(Object.keys(ratio).map(function (id) { return document.getElementById(id); }));
     var base = null, out = null;       // base：開始改大小時的數值，out：上次照比例寫進去的（被別的地方改過就重新開始，才不會越差越多）
+
+    // 滑桿：接在數字欄位前面，拖曳等於改數字
+    var range = document.createElement('input'), field = o.size.input.parentNode;
+    range.type = 'range';
+    range.min = 4; range.max = 40; range.step = 1;
+    range.title = o.size.input.title;
+    range.setAttribute('aria-label', '大小');
+    field.parentNode.insertBefore(range, field);
+    ['input', 'change'].forEach(function (type) {
+      range.addEventListener(type, function () {
+        o.size.input.value = range.value;
+        fire(o.size.input, type);
+        fill();
+      });
+    });
+    function fill() {
+      var p = (range.value - range.min) / (range.max - range.min) * 100;
+      range.style.backgroundImage = 'linear-gradient(to right, var(--accent) ' + p + '%, var(--track) ' + p + '%)';
+    }
+
+    // 色點
+    var dots = COLORS.map(function (c) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'cdot';
+      b.title = c[1];
+      b.setAttribute('aria-label', c[1]);
+      b.style.background = c[0];
+      b.addEventListener('click', function () {
+        o.color.input.value = c[0];
+        fire(o.color.input, 'input');
+        fire(o.color.input, 'change');
+      });
+      var box = o.color.input.closest('.swatches');
+      box.insertBefore(b, box.lastElementChild);
+      return b;
+    });
+    o.color.input.classList.add('custom');
 
     o.size.input.addEventListener('input', function () {
       var v = num(o.size.input);
@@ -97,11 +137,37 @@
 
     function sync(force) {
       if (force === true || document.activeElement !== o.size.input) o.size.input.value = o.size.main.value;
-      o.color.input.value = o.color.main.value;
+      if (document.activeElement !== range) range.value = o.size.main.value;
+      fill();
+      o.reset.hidden = fits();
+      var c = o.color.input.value = o.color.main.value, hit = false;
+      dots.forEach(function (b, i) {
+        var on = COLORS[i][0] === c.toLowerCase();
+        hit = hit || on;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      o.color.input.classList.toggle('on', !hit);
+      var rgb = parseInt(c.slice(1), 16);
+      o.svg.closest('.cfig').classList.toggle('inv', ((rgb >> 16) * 0.3 + (rgb >> 8 & 255) * 0.59 + (rgb & 255) * 0.11) > 205);
       segs.forEach(function (s) { s.sync(); });
     }
 
-    // 圖上的部位 → 「細部調整」裡那一組
+    // 建議比例：每個欄位是文字大小的幾倍（函式 = 看目前的樣子決定；沒有值 = 不管）
+    function wanted(el) {
+      var r = ratio[el.id];
+      if (typeof r === 'function') r = r();
+      return typeof r === 'number' ? Math.round(num(o.size.main) * r * 1000) / 1000 : null;
+    }
+    function fit() {
+      all.slice(1).forEach(function (el) { var v = wanted(el); if (v !== null) el.value = v; });
+      out = null;
+    }
+    function fits() {
+      return all.slice(1).every(function (el) { var v = wanted(el); return v === null || Math.abs(num(el) - v) <= Math.max(0.02, v * 0.03); });
+    }
+
+    // 圖上的部位 → 「細節」裡那一組
     var timer = null;
     function show(part) {
       var group = o.more.querySelector('[data-pane="' + part + '"]');
@@ -125,6 +191,13 @@
       show(g.getAttribute('data-part'));
     });
 
-    return { sync: sync };
+    // 第一次用新版：以前調出來的大小換成建議比例，文字大小不變
+    function once() {
+      var key = 'cmftool:fit:' + o.size.main.id;
+      try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch (e) { return; }
+      fit();
+    }
+
+    return { sync: sync, fit: fit, once: once };
   };
 })();
