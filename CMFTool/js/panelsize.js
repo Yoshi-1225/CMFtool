@@ -1,8 +1,8 @@
-/* CMF Tool — 表格分頁有表格時面板自動放大（一列攤開成一行）；目前的工作區沒有表格、切到其他分頁時縮回原本的大小
+/* CMF Tool — 表格分頁：在零件清單上點兩下，面板放大（一列攤開成一行）；目前的工作區沒有表格、切到其他分頁時縮回原本的大小
  *
  * 用 CEP 的 resizeContent，只有浮動的面板改得了；停靠的面板 Illustrator 不理，就維持原樣（表格用窄的排法）。
  * 放大後自己又拉過寬度：下次放大到那個寬度。進表格分頁之前本來就夠寬：不用放大，離開一樣縮回窄的寬度。
- * 點面板外面（回去做圖）時先縮起來，在零件清單上點兩下再展開。
+ * 切到表格分頁時維持窄的，不自動放大。點面板外面（回去做圖）時縮起來。
  * 放大前的大小存起來，重新載入外掛、重開 Illustrator 之後離開表格分頁一樣縮得回去。 */
 (function () {
   'use strict';
@@ -26,7 +26,7 @@
   var kx = 1, ky = 1;
   var tab = '', busy = false, again = false, told = false;
   var big = null;             // 上次套用的是放大還是縮回。沒有換的時候，使用者自己拉的寬度不動它
-  var folded = false;         // 在表格分頁，點了外面先縮起來
+  var folded = false;         // 在表格分頁先維持窄的：剛切過來，或點了外面
   var stuck = false;          // 縮不起來的面板（停靠）：不再試
   var DOCKED = '面板停靠時不能自動放大，拖出來變成浮動面板就可以';
 
@@ -118,7 +118,7 @@
     });
   }
 
-  App.on('tab', function (name) { if (name !== tab) folded = false; tab = name; apply(); });
+  App.on('tab', function (name) { if (name !== tab) folded = busy || window.innerWidth < WIDE; tab = name; apply(); });
   // 換工作區、建立或刪掉表格
   App.on('parts', function () { var w = wanted(); if (tab === 'table' && w !== null && w !== big) apply(); });
   window.addEventListener('resize', function () {
@@ -130,7 +130,7 @@
   // 面板失去焦點、滑鼠也在外面 = 點了外面。用滴管吸色時本來就要點外面，不算
   var inside = false;
   function fold() {
-    if (tab !== 'table' || folded || stuck || busy || document.hasFocus() || App.picking || App.dragging || window.innerWidth < WIDE) return;
+    if (tab !== 'table' || stuck || busy || document.hasFocus() || App.picking || App.dragging || window.innerWidth < WIDE) return;
     folded = true;
     apply();
     setTimeout(function () { if (folded && !busy && window.innerWidth >= WIDE) { folded = false; stuck = true; } }, 2500);
@@ -152,7 +152,7 @@
   var WAIT = 280, TWICE = 500, first = null, down = null, replay = false;
   window.addEventListener('mousedown', function (e) { down = { x: e.clientX, y: e.clientY }; }, true);
   window.addEventListener('click', function (e) {
-    var head = !replay && folded && e.target.closest && !e.target.closest('.chev') && e.target.closest('#tblRows .trow-top');
+    var head = !replay && folded && window.innerWidth < WIDE && e.target.closest && !e.target.closest('.chev') && e.target.closest('#tblRows .trow-top');
     if (!head || App.dragging || !down || Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y) > 6) return;   // 拖曳放開的不算
     e.preventDefault();
     e.stopPropagation();
@@ -172,13 +172,13 @@
     }, WAIT) };
   }, true);
 
-  // 剛載入：等面板的大小定下來。停在表格分頁時，寬的 = 之前放大的（沒有記錄就縮回預設寬度），窄的 = 重新放大
+  // 剛載入：等面板的大小定下來。停在表格分頁時，寬的 = 之前放大的（沒有記錄就縮回預設寬度），窄的就維持窄的
   setTimeout(function () {
     if (tab) return;                               // 已經換過分頁
     tab = document.getElementById('page-table').hidden ? 'other' : 'table';
     if (tab === 'table') {
       var w = window.innerWidth;
-      if (w < WIDE) st.on = null;
+      if (w < WIDE) { st.on = null; folded = true; }
       else if (!st.on) { st.on = wide(); save(); }
     } else if (st.on && window.innerWidth < WIDE) st.on = null;
     apply();
