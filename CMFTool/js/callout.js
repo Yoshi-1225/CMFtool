@@ -473,20 +473,10 @@
   var PLUS = '<path d="M8 3.5v9M3.5 8h9"/>', PEN = '<path d="M10.8 3.2l2 2L6 12l-2.6.6L4 10z"/>';
 
   function renderMeta(st) {
-    var info = $("tableInfo"), done = 0, total = 0, meta = "";
-    st.rows.forEach(function (r) { if (r.count) done++; total += r.count; });
-    if (st.table) meta = "已標 " + done + " / " + st.rows.length;
-    else if (done) meta = done + " 個" + (total > done ? "，" + total + " 處" : "");
-    info.classList.toggle("warn", !!(xl && xl.list.error));
-    info.title = "";
-    if (xl && xl.list.error) meta = xl.list.error;
-    else if (xl) {
-      if (done) meta += " · 已對應 " + st.rows.filter(function (r) { return xl.keys[r.n]; }).length;
-      info.title = "CMF 清單：" + xl.list.label;
-    }
-    info.textContent = meta;
+    $("tableInfo").textContent = xl && xl.list.error || "";
     $("btnLinkExcel").hidden = !!(xl || st.table);
     $("btnGaps").hidden = !st.gaps;
+    $("partsMore").hidden = !(st.gaps || !(xl || st.table) || (xl && xl.list.error));
   }
 
   function renderParts() {
@@ -828,7 +818,6 @@
     App.table.flush().then(function () { pageHost("renumber", refreshTable); });
   });
   $("btnGaps").addEventListener("click", function () { App.table.compact(); });
-  $("btnRefresh").addEventListener("click", refreshTable);
   $("btnLinkExcel").addEventListener("click", function () {
     App.table.showExcel(false);
     App.showTab("table");

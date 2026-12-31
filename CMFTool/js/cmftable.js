@@ -454,22 +454,19 @@
 
   /* ==================== 畫面 ==================== */
 
+  // 提示寫在狀態列：選了好幾格、改了還沒寫進表格。不蓋掉別的訊息
   function renderMeta() {
     if (!S.table) return;
-    var n = S.table.rows.length, meta = $('tblMeta'), many = cells.count();
-    meta.classList.toggle('warn', S.dirty && !many);
-    meta.textContent = many ? '選了 ' + many + ' 格：打字或選選項，全部一起改（Enter 完成，Esc 取消選取）' : S.dirty ? '點面板空白處就會更新到表格' : n + ' 列';
+    var many = cells.count(), was = S.hint || '';
+    S.hint = many ? '選了 ' + many + ' 格：打字或選選項，全部一起改（Enter 完成，Esc 取消選取）' : S.dirty ? '點面板空白處就會更新到表格' : '';
+    if (S.hint === was) return;
+    if (S.hint) App.setStatus(S.hint);
+    else if ($('status').textContent === was) App.setStatus('就緒');
   }
-
   function render() {
     S.stale = false;
     App.emit('parts');
     hideSuggest();
-    Array.prototype.forEach.call(document.querySelectorAll('.page-tag'), function (e) {
-      e.hidden = !S.doc || !(S.pages > 1);
-      e.textContent = S.artName;
-      e.title = '工作區「' + S.artName + '」：每個工作區有自己的零件和編號，點別的工作區就換過去';
-    });
     $('tblEmpty').hidden = !!S.table;
     $('tblBody').hidden = !S.table;
     renderTemplate();
@@ -1062,7 +1059,6 @@
   App.table = {
     load: function (peek) { return load(peek === true); },
     page: function () { return S.artAb === undefined ? null : S.artAb; },      // 面板現在顯示的工作區
-    pageName: function () { return S.pages > 1 ? S.artName : ''; },
     // 目前的零件清單：table = 有沒有 CMF 表；rows：[{ n, name, hex, count: 有幾個標註 }]；gaps = 中間有空號
     state: function () {
       var at = {}, rows = shown();
