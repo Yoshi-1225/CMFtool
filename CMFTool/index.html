@@ -518,6 +518,25 @@
       <button class="link" id="btnTblTplClear" hidden>改回內建的預設內容</button>
     </details>
   </div>
+  <!-- 印刷標題欄：印刷搞件用，目前的工作區一份；沒有 CMF 表的文件也可以單獨用 -->
+  <details open data-key="tart" id="tblArt" hidden>
+    <summary>印刷標題欄 <span class="count" id="tblArtWhere"></span></summary>
+    <button class="btn block" id="btnTblArtAdd" title="在目前的工作區右下角加一個標題欄：標題、公司、型號、設計師、日期、比例、版次">加到目前的工作區</button>
+    <div id="tblArtFields">
+      <div class="row"><label for="tblArt_title">標題</label><input type="text" id="tblArt_title" spellcheck="false" autocomplete="off"></div>
+      <div id="tblArtOwn">
+        <div class="row"><label for="tblArt_company">公司</label>
+          <div class="pair"><input type="text" class="grow" id="tblArt_company" spellcheck="false" autocomplete="off"><input type="text" id="tblArt_dept" placeholder="部門" title="部門" aria-label="部門" spellcheck="false" autocomplete="off"></div></div>
+        <div class="row"><label for="tblArt_model">型號</label><input type="text" id="tblArt_model" spellcheck="false" autocomplete="off"></div>
+        <div class="row"><label for="tblArt_designer">設計師</label><input type="text" id="tblArt_designer" spellcheck="false" autocomplete="off"></div>
+      </div>
+      <div class="row"><label for="tblArt_date">日期</label>
+        <div class="pair"><input type="text" id="tblArt_date" spellcheck="false" autocomplete="off"><button class="btn slim" id="btnTblArtToday">今天</button></div></div>
+      <div class="row"><label for="tblArt_scale">比例／版次</label>
+        <div class="pair"><input type="text" id="tblArt_scale" title="Scale" spellcheck="false" autocomplete="off"><input type="text" id="tblArt_rev" title="REV" aria-label="版次" spellcheck="false" autocomplete="off"></div></div>
+      <p class="hint" id="tblArtNote">公司、部門、型號、設計師跟標題欄一樣，改那邊就會一起換。</p>
+    </div>
+  </details>
   <button class="link more-link" id="btnXlOpen" title="Excel 連動：綁定單一文字、匯入並同步 Excel 表格。舊的檔案有用到時才需要">Excel 連動（舊檔案、綁定文字）›</button>
 </div>
 

@@ -22,6 +22,8 @@
   ];
   var KEYS = FIELDS.map(function (f) { return f.k; });
   var INFO = ['company', 'dept', 'model', 'designer', 'date', 'rev'];
+  var SHARED = ['company', 'dept', 'model', 'designer'];      // 印刷標題欄跟標題欄一樣的欄位
+  var ART = ['title'].concat(SHARED, ['date', 'scale', 'rev']);
 
   // 下拉選項的預設值。自己新增、移掉的存在這台電腦（OPTIONS）；文件裡用過但不在選項裡的，接在後面
   var OPTIONS = 'cmftool:tableOptions';
@@ -277,6 +279,12 @@
     return { company: t.company || d.company || '', dept: t.dept || d.dept || '', model: modelFromName(S.name) || t.model || '',
              designer: t.designer || d.designer || '', date: today(), rev: t.rev || '1.0', st: S.table ? copyStyle(S.table.st) : (d.st || {}) };
   }
+  function artTitle(model) { return (model ? model + ' ' : '') + 'Artwork'; }
+  function newArt() {
+    var i = S.info || newInfo();
+    return { title: artTitle(i.model), company: i.company, dept: i.dept, model: i.model, designer: i.designer,
+             date: today(), scale: '1:1', rev: i.rev || '1.0', st: copyStyle(i.st || {}) };
+  }
   function copyStyle(st) { return { size: st.size, accent: st.accent, font: st.font, bold: st.bold }; }
 
   /* ==================== 讀、寫 Illustrator ==================== */
@@ -290,6 +298,20 @@
   function coloring() {
     var a = document.activeElement;
     return !!a && a.type === 'color' && $('tblView').contains(a);
+  }
+
+  // 在畫布上直接改過的地方（jsx/table.jsx 的 harvest 已經放進 table、info、art）：補上連帶要改的，回傳狀態列的字
+  function fromCanvas(edits) {
+    if (!edits || !edits.length) return '';
+    var hexed = {};
+    edits.forEach(function (e) { if (e[2] === 'hex') hexed[e[1]] = true; });
+    edits.forEach(function (e) {
+      var kind = e[0], k = e[2], row = kind === 'CMF_TABLE|' && rowAt(e[1]);
+      // 色塊本來是照顏色名稱帶出來的：名稱改了，跟著換
+      if (row && k === 'color' && !hexed[e[1]] && row.hex.toLowerCase() === hexOf(e[3], e[1]).toLowerCase()) row.hex = hexOf(row.color, e[1]);
+      if (kind === 'CMF_ART|' && S.info && SHARED.indexOf(k) >= 0) S.info[k] = S.art[k];
+    });
+    return '已讀回在工作區上改的 ' + edits.length + ' 格';
   }
 
   var loading = null;
@@ -307,9 +329,14 @@
       S.nums = r.nums || [];
       S.table = r.table || null;
       S.info = r.info || null;
+      S.art = r.art || null;                       // 目前這個工作區的印刷標題欄
+      S.artAb = r.artAb;
+      S.artName = r.artName || '';
       S.moved = {};
       S.drops = [];
+      var drawn = fromCanvas(r.edits);
       if (other || !(editing() || coloring())) render(); else S.stale = true;
+      if (drawn) { S.dirty = true; return commit(drawn); }
     });
     return loading;
   }
@@ -338,7 +365,7 @@
 
   // msg：寫好之後狀態列顯示的字
   function commit(msg) {
-    if (!S.table && !S.info && !S.drops.length && !Object.keys(S.moved).length) return Promise.resolve();
+    if (!S.table && !S.info && !S.art && !S.drops.length && !Object.keys(S.moved).length) return Promise.resolve();
     if (S.saving) { S.again = msg || true; return Promise.resolve(); }
     var moves = Object.keys(S.moved).filter(function (k) { return S.moved[k] !== +k; }).map(function (k) { return [+k, S.moved[k]]; });
     var drops = S.drops;
@@ -350,7 +377,7 @@
     App.emit('parts');
     S.nums.forEach(function (x) { delete x.from; });
     saveDefaults();
-    return host('save', { doc: S.doc, table: S.table, info: S.info, moves: moves, drops: drops }).then(function (r) {
+    return host('save', { doc: S.doc, table: S.table, info: S.info, art: S.art, artAb: S.artAb, moves: moves, drops: drops }).then(function (r) {
       S.saving = false;
       if (!r.ok) {
         S.again = false;
@@ -402,6 +429,7 @@
     $('btnTblNew').disabled = $('btnTblBlank').disabled = $('btnTblImport').disabled = !S.doc;
     $('tblEmptyHint').textContent = !S.doc ? '請先開啟 Illustrator 文件'
       : '會先填好預設的 ' + tpl.rows.length + ' 列和標題欄，再改成這個案子的。資料存在 .ai 裡，不需要 Excel';
+    renderArt();
     if (!S.table) return;
     setValue($('tblTitle'), S.table.title);
     renderRows();
@@ -412,6 +440,17 @@
     setValue($('tblSize'), String(S.table.st.size || ''));
     $('tblAccent').value = (S.table.st.accent || '#136ab2').toLowerCase();
     fillFonts();
+  }
+
+  function renderArt() {
+    $('tblArt').hidden = !S.doc;
+    $('tblArtFields').hidden = !S.art;
+    $('btnTblArtAdd').hidden = !!S.art;
+    $('btnTblArtAdd').textContent = '加到工作區「' + S.artName + '」';
+    $('tblArtOwn').hidden = !!S.info;
+    $('tblArtNote').hidden = !S.info;
+    $('tblArtWhere').textContent = S.art ? '工作區「' + S.artName + '」' : '';
+    if (S.art) ART.forEach(function (k) { setValue($('tblArt_' + k), S.art[k]); });
   }
 
   function renderTemplate() {
@@ -868,6 +907,7 @@
   function setStyle(k, v) {
     S.table.st[k] = v;
     if (S.info) S.info.st[k] = v;
+    if (S.art && k !== 'size') S.art.st[k] = v;
     touch();
   }
 
@@ -903,11 +943,39 @@
       if (k === 'model' && S.table && S.table.title === autoTitle(S.info.model)) {
         S.table.title = $('tblTitle').value = autoTitle(trim(input.value));
       }
+      if (k === 'model') retitleArt(S.info.model, trim(input.value));
       S.info[k] = k === 'model' ? trim(input.value) : input.value;
+      if (S.art && SHARED.indexOf(k) >= 0) S.art[k] = S.info[k];
       touch();
     });
   });
-  [$('tblTitle')].concat(INFO.map(function (k) { return $('tblInfo_' + k); })).forEach(function (input) {
+
+  /* 印刷標題欄：目前的工作區一份。公司、部門、型號、設計師跟標題欄一樣；文件裡沒有標題欄時在這裡填 */
+  function retitleArt(was, now) {          // 標題是「型號 Artwork」時跟著型號改
+    if (S.art && S.art.title === artTitle(was)) S.art.title = $('tblArt_title').value = artTitle(now);
+  }
+  $('btnTblArtAdd').addEventListener('click', function () {
+    load().then(function () {
+      if (!S.doc || S.art) return;
+      S.art = newArt();
+      return commit('已在工作區「' + S.artName + '」加上印刷標題欄，可以搬動、縮放');
+    });
+  });
+  $('btnTblArtToday').addEventListener('click', function () {
+    S.art.date = $('tblArt_date').value = today();
+    touch();
+    commitSoon();
+  });
+  ART.forEach(function (k) {
+    var input = $('tblArt_' + k);
+    input.addEventListener('input', function () {
+      if (!S.art) return;
+      if (k === 'model') retitleArt(S.art.model, trim(input.value));
+      S.art[k] = k === 'model' ? trim(input.value) : input.value;
+      touch();
+    });
+  });
+  [$('tblTitle')].concat(INFO.map(function (k) { return $('tblInfo_' + k); }), ART.map(function (k) { return $('tblArt_' + k); })).forEach(function (input) {
     input.addEventListener('keydown', function (e) { if ((e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) || e.key === 'Escape') input.blur(); });
   });
   $('tblSize').addEventListener('change', function () {

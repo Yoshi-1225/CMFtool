@@ -415,7 +415,7 @@ summary .count { font-weight: 400; color: var(--muted); }
   .tacts { flex: none; width: 50px; margin: 0; }
   .tacts .icon-btn { opacity: 0; }
   .trow:hover .tacts .icon-btn, .tacts .icon-btn:focus-visible { opacity: 1; }
-  #tblBody > details { max-width: 420px; }
+  #tblBody > details, #tblArt { max-width: 420px; }
 }
 
 .suggest {

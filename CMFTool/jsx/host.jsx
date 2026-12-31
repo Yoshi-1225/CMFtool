@@ -2152,7 +2152,7 @@ $.global.CMF = (function () {
     return {
         // 給 jsx/table.jsx 用
         _: {
-            getDoc: getDoc, docKey: docKey, esc: esc, getLayer: getLayer, hexToColor: hexToColor, hasGlyph: hasGlyph,
+            getDoc: getDoc, docKey: docKey, esc: esc, getLayer: getLayer, hexToColor: hexToColor, colorToHex: colorToHex, hasGlyph: hasGlyph,
             openAncestors: openAncestors, restoreTemp: restoreTemp, keepState: keepState, artboardOf: artboardOf,
             useDocCoords: useDocCoords, restoreCoords: restoreCoords, numbers: numbers, mapNumbers: mapNumbers, removeNumbers: removeNumbers
         },
