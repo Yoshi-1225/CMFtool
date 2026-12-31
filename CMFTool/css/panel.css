@@ -305,7 +305,7 @@ summary .count { font-weight: 400; color: var(--muted); }
 .pick svg { width: 13px; height: 13px; display: block; }
 
 /* 編號表 */
-.numtable { border: 1px solid var(--line-soft); border-radius: 10px; max-height: 260px; overflow-y: auto; }
+.numtable { border: 1px solid var(--line-soft); border-radius: 10px; max-height: 312px; overflow-y: auto; }
 .numrow {
   position: relative; display: flex; align-items: center; gap: 6px;
   height: 28px; padding: 0 6px 0 2px;
@@ -422,6 +422,16 @@ summary .count { font-weight: 400; color: var(--muted); }
   .tf input[type=text] { border-color: transparent; background: transparent; }
   .tf input[type=text]:hover { border-color: var(--line); }
   .tf input[type=text]:focus { border-color: var(--accent); background: var(--field); }
+  /* 選了好幾格 */
+  .trow-head > span[data-col] { cursor: pointer; }
+  .trow-head > span[data-col]:hover { color: var(--fg); }
+  .tf { position: relative; }
+  .tf.sel::after {
+    content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 5px;
+    background: var(--accent); opacity: .28; pointer-events: none;
+  }
+  .trows.selecting, .trows.selecting input { cursor: cell; }
+  .trows.selecting input::selection { background: transparent; }
   .tacts { flex: none; width: 50px; margin: 0; }
   .tacts .icon-btn { opacity: 0; }
   .trow:hover .tacts .icon-btn, .tacts .icon-btn:focus-visible { opacity: 1; }

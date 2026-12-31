@@ -314,6 +314,23 @@
     return loading;
   }
 
+  // 選了好幾格（js/cellselect.js）：改其中一格，其他的跟著改
+  var cells = App.cellSelect({
+    list: list, keys: KEYS,
+    wide: function () { return window.matchMedia('(min-width: 700px)').matches; },
+    get: function (n, k) { return (rowAt(n) || blankRow(n))[k]; },
+    put: putCell,
+    done: function (count, start) { if (start) hideSuggest(); renderMeta(); },
+    pick: function (input) { if (COMMON[input.getAttribute('data-k')]) suggest(input, input.getAttribute('data-k'), true); else hideSuggest(); }
+  });
+  function rowBox(n) { return list.querySelector('.trow[data-n="' + n + '"]'); }
+  function putCell(n, k, v) {
+    var row = rowBox(n);
+    if (!row) return;
+    $('tf-' + k + '-' + n).value = v;
+    row._put(k, v);
+  }
+
   function touch() {
     S.dirty = true;
     renderMeta();
@@ -369,9 +386,9 @@
 
   function renderMeta() {
     if (!S.table) return;
-    var n = S.table.rows.length, meta = $('tblMeta');
-    meta.classList.toggle('warn', S.dirty);
-    meta.textContent = S.dirty ? '點面板空白處就會更新到表格' : n + ' 列';
+    var n = S.table.rows.length, meta = $('tblMeta'), many = cells.count();
+    meta.classList.toggle('warn', S.dirty && !many);
+    meta.textContent = many ? '選了 ' + many + ' 格：打字或選選項，全部一起改（Enter 完成，Esc 取消選取）' : S.dirty ? '點面板空白處就會更新到表格' : n + ' 列';
   }
 
   function render() {
@@ -421,11 +438,16 @@
   }
 
   function renderRows() {
+    cells.clear();
     list.innerHTML = '';
     var rows = shown();
     if (!rows.length) { list.appendChild(el('div', 'empty', '還沒有零件，按「新增一列」，或從 Excel 複製整張表貼上')); return; }
     var head = el('div', 'trow-head');
-    ['', '編號'].concat(FIELDS.map(function (f) { return f.t; }), ['']).forEach(function (t, i) { head.appendChild(el('span', i > 1 && FIELDS[i - 2] ? 'c-' + FIELDS[i - 2].k : '', t)); });
+    ['', '編號'].concat(FIELDS.map(function (f) { return f.t; }), ['']).forEach(function (t, i) {
+      var f = i > 1 && FIELDS[i - 2], h = el('span', f ? 'c-' + f.k : '', t);
+      if (f) { h.setAttribute('data-col', f.k); h.title = '點一下選整欄，一次改'; }
+      head.appendChild(h);
+    });
     list.appendChild(head);
     rows.forEach(function (r) { list.appendChild(rowEl(r)); });
   }
@@ -466,6 +488,14 @@
       row.classList.toggle('is-ghost', !rowAt(r.n));
     }
 
+    function put(k, v) {
+      ensure(r.n)[k] = v;
+      if (k === 'color') guessHex(v);
+      touch();
+      paint();
+    }
+    row._put = put;
+
     var fields = el('div', 'tfields');
     FIELDS.forEach(function (f) {
       var box = el('div', 'tf c-' + f.k), id = 'tf-' + f.k + '-' + r.n, input = el('input'), lab = el('label', 'tl', f.t);
@@ -479,10 +509,8 @@
       if (f.k === 'qty') { input.setAttribute('data-ime', 'off'); input.setAttribute('inputmode', 'decimal'); }
       input.title = '表格的 ' + f.say + ' 欄';
       input.addEventListener('input', function () {
-        ensure(r.n)[f.k] = input.value;
-        if (f.k === 'color') guessHex(input.value);
-        touch();
-        paint();
+        put(f.k, input.value);
+        cells.others(r.n, f.k).forEach(function (c) { putCell(c[0], c[1], input.value); });
         if (COMMON[f.k]) suggest(input, f.k);
       });
       if (COMMON[f.k]) {
@@ -517,9 +545,9 @@
       colorInput.value = r.hex || '#ffffff';
       wrap.appendChild(colorInput);
       App.addPicker(colorInput);
-      colorInput.addEventListener('input', function () { autoHex = false; setHex(colorInput.value); });
-      colorInput.addEventListener('change', function () { autoHex = false; setHex(colorInput.value); keepHex(ensure(r.n).color, colorInput.value); commitSoon(true); });
-      clear = iconButton(X, '不要色塊：例如透明的零件', function () { autoHex = false; setHex(''); commitSoon(); });
+      colorInput.addEventListener('input', function () { pickHex(colorInput.value); });
+      colorInput.addEventListener('change', function () { pickHex(colorInput.value); keepHex(ensure(r.n).color, colorInput.value); commitSoon(true); });
+      clear = iconButton(X, '不要色塊：例如透明的零件', function () { pickHex(''); commitSoon(); });
       clear.classList.add('tclear');
       wrap.appendChild(clear);
       // 按 Tab 從 Color 直接到 Material：停在按鈕上會被當成填完了，表格先寫進去，焦點就不見了
@@ -534,7 +562,12 @@
       touch();
       paint();
     }
-    row._setHex = setHex;
+    row._setHex = function (hex) { autoHex = false; setHex(hex); };
+    // 自己選的色塊；選了好幾格顏色時一起換
+    function pickHex(hex) {
+      row._setHex(hex);
+      cells.others(r.n, 'color').forEach(function (c) { if (c[1] === 'color') rowBox(c[0])._setHex(hex); });
+    }
     function guessHex(text) {
       if (!autoHex) return;
       setHex(hexOf(text, r.n));
@@ -632,7 +665,9 @@
 
   /* ---------- 鍵盤、貼上 ---------- */
   // Enter：同一欄的下一列（跟試算表一樣），最後一列就寫進表格。Esc：離開欄位。Alt + ↑↓：這一列往上、往下移
+  // 選了好幾格時：Enter 就寫進表格
   function onKey(e, input, k, n) {
+    if (cells.key(e, n, k)) return;
     if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault();
       var at = shown().map(function (r) { return r.n; }).indexOf(n), to = at + (e.key === 'ArrowUp' ? -1 : 1);
@@ -643,7 +678,7 @@
     if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       var rows = shown(), i = rows.map(function (r) { return r.n; }).indexOf(n);
-      if (i < 0 || i + 1 >= rows.length || !focusField(rows[i + 1].n, k)) input.blur();
+      if (cells.count() || i < 0 || i + 1 >= rows.length || !focusField(rows[i + 1].n, k)) input.blur();
     } else if (e.key === 'Escape') input.blur();
   }
 
@@ -652,14 +687,19 @@
     var text = e.clipboardData && e.clipboardData.getData('text/plain');
     if (!text || !/[\t\n]/.test(text.replace(/[\r\n]+$/, ''))) return;
     e.preventDefault();
-    var cells = parseTsv(text), whole = rowsFrom(cells);
+    var grid = parseTsv(text), whole = rowsFrom(grid), first = cells.first(), many = cells.rows();
+    if (first) {                                         // 選了好幾格：從左上角開始；只複製一列時，選到的每一列都貼
+      n = first.n;
+      k = first.k;
+      if (grid.length === 1) while (grid.length < many.length) grid.push(grid[0]);
+    }
     if (whole) mergeRows(whole);
     else {
       var rows = shown(), i = rows.map(function (r) { return r.n; }).indexOf(n), c0 = KEYS.indexOf(k), max = rows[rows.length - 1].n;
       // 貼的範圍蓋過 Color 時，右邊空白的那一欄是色塊
       var skip = c0 <= 2 ? 3 - c0 : -1;
-      if (skip >= 0 && !(cells[0].length > skip && cells.every(function (r) { return !trim(r[skip]); }))) skip = -1;
-      cells.forEach(function (r, j) {
+      if (skip >= 0 && !(grid[0].length > skip && grid.every(function (r) { return !trim(r[skip]); }))) skip = -1;
+      grid.forEach(function (r, j) {
         var row = ensure(i + j < rows.length ? rows[i + j].n : ++max), c = c0;
         r.forEach(function (v, x) {
           if (x === skip || c >= KEYS.length) return;
@@ -672,7 +712,7 @@
     touch();
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     renderRows();
-    commit('已貼上 ' + (whole || cells).length + ' 列');
+    commit('已貼上 ' + (whole || grid).length + ' 列');
   }
 
   function mergeRows(rows) {
@@ -736,7 +776,7 @@
       sg.box.appendChild(o);
     });
     sg.box.hidden = false;
-    var b = input.getBoundingClientRect(), h = sg.box.offsetHeight, vh = document.documentElement.clientHeight;
+    var b = cells.boxOf(input), h = sg.box.offsetHeight, vh = document.documentElement.clientHeight;
     sg.box.style.minWidth = b.width + 'px';
     sg.box.style.left = Math.max(4, Math.min(b.left, document.documentElement.clientWidth - sg.box.offsetWidth - 4)) + 'px';
     sg.box.style.top = (b.bottom + h + 34 > vh && b.top - h > 4 ? b.top - h - 3 : b.bottom + 3) + 'px';
