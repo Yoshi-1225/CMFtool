@@ -11,6 +11,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var list = $('tblRows');
   var DEFAULTS = 'cmftool:tableDefaults';
+  var TEMPLATE = 'cmftool:tableTemplate';
 
   // k = 資料的欄位；say = 表格上的標題，給說明用
   var FIELDS = [
@@ -234,10 +235,22 @@
     try { localStorage.setItem(DEFAULTS, JSON.stringify(d)); } catch (e) {}
   }
 
+  // 新表格的預設內容：{ rows: [...], info: { company, dept, model, designer, rev } }，存在這台電腦；沒設過 = null
+  function loadTemplate() {
+    try { var t = JSON.parse(localStorage.getItem(TEMPLATE)); return t && t.rows && t.rows.length ? t : null; } catch (e) { return null; }
+  }
+  function copyRow(r) { var c = blankRow(r.n); KEYS.concat('hex').forEach(function (k) { c[k] = r[k] || ''; }); return c; }
+  function saveTemplate() {
+    var t = { rows: S.table.rows.map(copyRow), info: {} };
+    if (S.info) ['company', 'dept', 'model', 'designer', 'rev'].forEach(function (k) { t.info[k] = S.info[k] || ''; });
+    try { localStorage.setItem(TEMPLATE, JSON.stringify(t)); return true; } catch (e) { return false; }
+  }
+
+  // 型號照檔名，檔名看不出來（還沒存檔）才用預設的；日期一律是今天
   function newInfo() {
-    var d = loadDefaults();
-    return { company: d.company || '', dept: d.dept || '', model: modelFromName(S.name), designer: d.designer || '',
-             date: today(), rev: '1.0', st: S.table ? copyStyle(S.table.st) : (d.st || {}) };
+    var d = loadDefaults(), t = (loadTemplate() || {}).info || {};
+    return { company: t.company || d.company || '', dept: t.dept || d.dept || '', model: modelFromName(S.name) || t.model || '',
+             designer: t.designer || d.designer || '', date: today(), rev: t.rev || '1.0', st: S.table ? copyStyle(S.table.st) : (d.st || {}) };
   }
   function copyStyle(st) { return { size: st.size, accent: st.accent, font: st.font, bold: st.bold }; }
 
@@ -336,8 +349,12 @@
     hideSuggest();
     $('tblEmpty').hidden = !!S.table;
     $('tblBody').hidden = !S.table;
-    $('btnTblNew').disabled = $('btnTblImport').disabled = !S.doc;
+    renderTemplate();
+    var tpl = loadTemplate();
+    $('btnTblNew').disabled = $('btnTblBlank').disabled = $('btnTblImport').disabled = !S.doc;
+    $('btnTblBlank').hidden = !tpl;
     $('tblEmptyHint').textContent = !S.doc ? '請先開啟 Illustrator 文件'
+      : tpl ? '會先填好預設的 ' + tpl.rows.length + ' 列和標題欄，再改成這個案子的'
       : S.nums.length ? '會先幫 ' + S.nums.length + ' 個標註編號各列一列' : '直接在這裡填，資料存在 .ai 裡，不需要 Excel';
     if (!S.table) return;
     setValue($('tblTitle'), S.table.title);
@@ -349,6 +366,13 @@
     setValue($('tblSize'), String(S.table.st.size || ''));
     $('tblAccent').value = (S.table.st.accent || '#136ab2').toLowerCase();
     fillFonts();
+  }
+
+  function renderTemplate() {
+    var t = loadTemplate();
+    $('tblTplHint').textContent = t ? '建立新表格時先填好 ' + t.rows.length + ' 列（' + t.rows[0].name + (t.rows.length > 1 ? '⋯' : '') + '）和標題欄'
+      : '把目前的零件和標題欄存起來，之後建立新表格就先填好';
+    $('btnTblTplClear').hidden = !t;
   }
 
   function setValue(input, v) { if (document.activeElement !== input) input.value = v == null ? '' : v; }
@@ -838,7 +862,18 @@
     touch();
   }
 
-  $('btnTblNew').addEventListener('click', function () { load().then(function () { if (S.doc && !S.table) create([]); }); });
+  $('btnTblNew').addEventListener('click', function () { load().then(function () { if (S.doc && !S.table) create((loadTemplate() || { rows: [] }).rows.map(copyRow)); }); });
+  $('btnTblBlank').addEventListener('click', function () { load().then(function () { if (S.doc && !S.table) create([]); }); });
+  $('btnTblTpl').addEventListener('click', function () {
+    var ok = saveTemplate();
+    renderTemplate();
+    App.setStatus(ok ? '已設為預設，之後建立新表格會先填好這 ' + S.table.rows.length + ' 列' : '存不進這台電腦的設定', !ok);
+  });
+  $('btnTblTplClear').addEventListener('click', function () {
+    try { localStorage.removeItem(TEMPLATE); } catch (e) {}
+    renderTemplate();
+    App.setStatus('已清除預設內容，新表格會是空白的');
+  });
   $('btnTblImport').addEventListener('click', importExcel);
   $('btnTblImport2').addEventListener('click', importExcel);
   $('btnTblAdd').addEventListener('click', addRow);
