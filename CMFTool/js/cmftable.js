@@ -1060,11 +1060,11 @@
   App.table = {
     load: function (peek) { return load(peek === true); },
     page: function () { return S.artAb === undefined ? null : S.artAb; },      // 面板現在顯示的工作區
-    // 目前的零件清單：table = 有沒有 CMF 表；rows：[{ n, name, hex, count: 有幾個標註 }]；gaps = 中間有空號
+    // 目前的零件清單：table = 有沒有 CMF 表；rows：[{ n, name, color, hex, count: 有幾個標註 }]；gaps = 中間有空號
     state: function () {
       var at = {}, rows = shown();
       S.nums.forEach(function (x) { at[x.num] = x.count; });
-      rows = rows.map(function (r) { return { n: r.n, name: r.name, hex: r.hex, count: at[r.n] || 0 }; });
+      rows = rows.map(function (r) { return { n: r.n, name: r.name, color: r.color, hex: r.hex, count: at[r.n] || 0 }; });
       return { loaded: !!S.loaded, doc: S.doc, table: !!S.table, rows: rows, gaps: rows.some(function (r, i) { return r.n !== i + 1; }) };
     },
     move: function (i, to) { if (moveTo(i, to)) commit(MOVED); },
@@ -1103,11 +1103,13 @@
   // 點了別的工作區、直接在成品上改了表格：Illustrator 沒有通知，每秒看一次
   var looking = false;
   if (cep) setInterval(function () {
-    if (looking || !(S.pages > 1 || S.table || S.info || S.art) || document.hidden || App.typing() || App.adding || App.dragging || App.picking || S.dirty || S.saving || loading) return;
+    var marks = !$('page-callout').hidden;          // 標註分頁：也看選了幾個標註
+    if (looking || !(marks || S.pages > 1 || S.table || S.info || S.art) || document.hidden || App.typing() || App.adding || App.dragging || App.picking || S.dirty || S.saving || loading) return;
     if ($('page-table').hidden && $('page-callout').hidden) return;
     looking = true;
-    host('page').then(function (r) {
+    host('page', marks ? '1' : undefined).then(function (r) {
       looking = false;
+      if (marks) App.emit('labels', r.labels || 0);
       if (r.ok && r.doc && r.doc === S.doc && (r.ab !== S.artAb || r.name !== S.artName || r.sig !== S.sig)) App.emit('numbers', { peek: true });
     });
   }, 1000);

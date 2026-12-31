@@ -208,6 +208,20 @@ input::placeholder { color: var(--muted); }
 .sect-meta { flex: 1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sect-meta.warn { color: var(--warn); }
 .add-row { margin-bottom: 12px; }
+.kinds { margin-bottom: 8px; }
+.other-color { flex: 0 0 58px !important; }
+#noteText {
+  display: block; width: 100%; min-height: 58px; padding: 6px 8px; resize: vertical;
+  color: var(--fg); background: var(--field); border: 1px solid var(--line); border-radius: var(--r-ctl);
+  font: inherit; line-height: 1.5; user-select: text;
+}
+#noteText:focus { outline: none; border-color: var(--accent); }
+#noteText::placeholder { color: var(--muted); }
+.numrow.color { padding-left: 8px; }
+#noteText[hidden], .pair[hidden] { display: none; }
+.btn.len { flex: none; width: 36px; padding: 0; display: flex; align-items: center; justify-content: center; }
+.btn.len svg { width: 20px; height: 20px; }
+.btn.len.active { color: #fff; background: var(--accent); border-color: var(--accent); }
 .parts-more { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 
 details { border-top: 1px solid var(--line-soft); padding: 9px 0; }

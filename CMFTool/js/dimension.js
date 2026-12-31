@@ -238,6 +238,54 @@
     if (!cep) setBusy(false);
   }
 
+  /* ---------- 兩點距離 ---------- */
+  // 切到鋼筆，點起點、點終點標一個（host.jsx 的 dimLenPoll），可以一直標下去；右鍵、Enter、Esc 或再按一次按鈕結束
+  var lenOn = false, lenTimer = null, lenPolling = false, lenIdle = 0;
+
+  function startLen() {
+    if (!cep) { App.setStatus('請在 Illustrator 中開啟此面板', true); return; }
+    if (!(ratioOf($('dimRatio').value) > 0)) { App.setStatus('比例請寫成 1:2 這樣的格式', true); return; }
+    App.emit('pen');
+    call('beginAdd', null, function (r) {
+      if (!r.ok) { App.setStatus(r.msg, true); return; }
+      lenOn = App.adding = true;
+      lenIdle = Date.now();
+      lenButton();
+      App.setStatus(r.msg || '點起點、再點終點；Esc 結束');
+      App.endKeys.start(function () { stopLen(); }, function () {});
+      clearInterval(lenTimer);
+      lenTimer = setInterval(pollLen, 200);
+    });
+  }
+  // msg：結束的原因
+  function stopLen(msg) {
+    if (!lenOn) return;
+    clearInterval(lenTimer);
+    lenOn = App.adding = false;
+    App.endKeys.stop();
+    lenButton();
+    call('dimLenEnd', null, function (r) { App.setStatus(msg || r.msg, !r.ok); });
+  }
+  function lenButton() {
+    $('btnDimLen').classList.toggle('active', lenOn);
+    $('btnDimLen').setAttribute('aria-pressed', String(lenOn));
+  }
+  function pollLen() {
+    if (lenPolling || !lenOn) return;
+    lenPolling = true;
+    call('dimLenPoll', readStyle(), function (r) {
+      lenPolling = false;
+      if (!lenOn) return;
+      if (r.state === 'drawing' || r.state === 'done') lenIdle = Date.now();
+      if (r.state === 'done') App.setStatus(r.msg + '，繼續標下一個；Esc 結束');
+      else if (!r.ok) App.setStatus(r.msg, true);
+      else if (Date.now() - lenIdle > 45000) stopLen('閒置過久，已結束兩點距離');
+    });
+  }
+  $('btnDimLen').addEventListener('click', function () { if (lenOn) stopLen(); else startLen(); });
+  App.on('tab', function (name) { if (name !== 'dim') stopLen(); });
+  App.on('pen', function () { stopLen(); });
+
   function restyle(fn) {
     if (!(ratioOf($('dimRatio').value) > 0)) { App.setStatus('比例請寫成 1:2 這樣的格式', true); return; }
     call(fn, readStyle(), function (r) { App.setStatus(r.msg, !r.ok); });
@@ -262,13 +310,13 @@
 
   // r = CMF.pickStyle()：{ dim, dimGeom, dimName, dims }
   function applyPicked(r) {
-    var st = r.dim, gm = r.dimGeom || {}, lin = gm.t === 'lin';
+    var st = r.dim, gm = r.dimGeom || {}, lin = gm.t === 'lin' && !gm.free;   // 兩點距離沒有「距離」
     STYLE.forEach(function (id) {
       if (id === 'dimAuto' || id === 'dimAutoBase') return;   // 自動調整是新增時的做法，不算樣式；基準在下面
       var key = id.charAt(3).toLowerCase() + id.slice(4), v = st[key];
       if (key === 'breakGap' && v === undefined) v = st.textGap;   // 舊的樣式沒有「斷開留空」，用「文字離線」
       // 舊版的直徑、半徑沒有「引線」，長度記在幾何的 off（同心圓的內圈多拉了一段，不算）
-      if (key === 'leader' && v === undefined && !lin && gm.x === undefined && !gm.out) v = gm.off;
+      if (key === 'leader' && v === undefined && gm.t !== 'lin' && gm.x === undefined && !gm.out) v = gm.off;
       if (key === 'ratio' && !(ratioOf(String(v)) > 0)) v = undefined;   // 格式不對時 host.jsx 當成 1:1
       if (!App.setField($(id), v) && PICK_DEFAULT[key] !== undefined) App.setField($(id), PICK_DEFAULT[key]);
     });

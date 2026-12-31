@@ -7,10 +7,16 @@
  * 每個標註是一個群組，備註（note）存著：CMF_CALLOUT|編號|k=對應的物件名稱|樣式 JSON
  * 「k=」那一段只有對應過 Excel 清單的物件才有，名稱用 encodeURIComponent 編碼。
  * 尺寸也是群組，備註存著：CMF_DIM|幾何 JSON|樣式 JSON（見「尺寸標註」）
+ * 色號（色塊 + 一行文字）：CMF_SWATCH|#色碼|t=文字|s=色票名稱|樣式 JSON；色碼 none = 沒有顏色（畫空心的框）
+ * 說明（箭頭 + 一段文字）：CMF_NOTE|#000000|t=文字|s=|樣式 JSON；沒有文字、只有箭頭的多一段 a=1
+ * 沒有引線的多一段 n=1，它的 CMF_Line 是看不見的 1 pt 短線（從點的位置往左），重建、對齊才能照一般的處理。
+ * 這兩種沒有編號，不影響零件清單和表格；樣式跟編號標註共用
  */
 $.global.CMF = (function () {
     var LAYER_NAME = "CMF Callouts";
     var TAG = "CMF_CALLOUT";
+    var TAG_SW = "CMF_SWATCH";
+    var TAG_NOTE = "CMF_NOTE";
     var SETTINGS_DIR = Folder.userData + "/CMFCallout";
     var SETTINGS_FILE = SETTINGS_DIR + "/settings.json";
 
@@ -88,6 +94,78 @@ $.global.CMF = (function () {
         return it && it.typename === "GroupItem" && it.note && String(it.note).indexOf(TAG + "|") === 0;
     }
 
+    // 色號或說明
+    function isMark(it) {
+        if (!(it && it.typename === "GroupItem" && it.note)) return false;
+        var n = String(it.note);
+        return n.indexOf(TAG_SW + "|") === 0 || n.indexOf(TAG_NOTE + "|") === 0;
+    }
+
+    // 編號、色號、說明（樣式、對齊、縮放共用）
+    function isLabel(it) { return isCallout(it) || isMark(it); }
+
+    // { hex, text, spot 色票名稱, note 是說明, arrow 只有箭頭, noLine 沒有引線, style }
+    function markParts(g) {
+        var p = String(g.note).split("|"), out = { hex: p[1] || "#000000", text: "", spot: "", note: p[0] === TAG_NOTE }, i = 2;
+        for (; i < p.length && /^[tsan]=/.test(p[i]); i++) {
+            var v = "", c = p[i].charAt(0);
+            try { v = decodeURIComponent(p[i].substring(2)); } catch (e) { v = ""; }
+            if (c === "t") out.text = v;
+            else if (c === "s") out.spot = v;
+            else if (c === "a") out.arrow = v === "1";
+            else out.noLine = v === "1";
+        }
+        out.style = p.slice(i).join("|");
+        return out;
+    }
+
+    function markNote(m, styleStr) {
+        return (m.note ? TAG_NOTE : TAG_SW) + "|" + m.hex + "|t=" + encodeURIComponent(m.text || "") + "|s=" + encodeURIComponent(m.spot || "") + "|" +
+            (m.arrow ? "a=1|" : "") + (m.noLine ? "n=1|" : "") + styleStr;
+    }
+
+    // 色號沒寫文字時標色票名稱，再沒有就標色碼
+    function markLabel(m) { return m.text || (m.note ? "" : (m.spot || String(m.hex).toUpperCase())); }
+
+    // 圖層面板上的名稱
+    function markName(m) { return m.arrow ? "箭頭" : (m.note ? "說明 " + markLabel(m).split("\n")[0] : "色號 " + markLabel(m)); }
+
+    // 換行一律 \n（Illustrator 的換行是 \r），去掉每行頭尾和最前、最後的空白；one = 收成一行
+    function cleanText(t, one) {
+        t = String(t || "").replace(/\r\n?|\u0003/g, "\n");
+        if (one) return t.replace(/\s+/g, " ").replace(/^ | $/g, "");
+        var lines = t.split("\n"), out = [];
+        for (var i = 0; i < lines.length; i++) out.push(lines[i].replace(/^[ \t]+|[ \t]+$/g, ""));
+        return out.join("\n").replace(/^\n+|\n+$/g, "");
+    }
+
+    // 兩個色碼差不多：CMYK 文件換算來回會差一點點
+    function sameHex(a, b) {
+        if (a === b) return true;
+        if (!/^#[0-9a-f]{6}$/i.test(a) || !/^#[0-9a-f]{6}$/i.test(b)) return false;
+        for (var i = 1; i < 7; i += 2) if (Math.abs(parseInt(a.substr(i, 2), 16) - parseInt(b.substr(i, 2), 16)) > 3) return false;
+        return true;
+    }
+
+    // 現在圖上的樣子：文字、色塊的填色在 Illustrator 裡直接改過的，用改過的
+    function markNow(g) {
+        var m = markParts(g), chip = findChild(g, "CMF_Chip"), lb = findChild(g, "CMF_Label");
+        if (chip && chip.typename === "PathItem" && chip.filled) {
+            try {
+                var c = chip.fillColor, hex = colorToHex(c);
+                if (hex) {
+                    m.color = c;
+                    if (!sameHex(hex, m.hex)) { m.hex = hex; m.spot = spotName(c); }
+                }
+            } catch (eC) {}
+        }
+        if (lb && lb.typename === "TextFrame") {
+            var now = cleanText(lb.contents, !m.note);
+            if (now && now !== markLabel(m)) m.text = now;
+        }
+        return m;
+    }
+
     function noteParts(g) {
         var p = String(g.note).split("|"), rest = p.slice(2), key = "";
         if (rest.length > 1 && rest[0].indexOf("k=") === 0) {
@@ -114,11 +192,12 @@ $.global.CMF = (function () {
         return false;
     }
 
-    function allCallouts(d) {
+    function allOf(d, test) {
         var out = [], gs = d.groupItems;
-        for (var i = 0; i < gs.length; i++) if (isCallout(gs[i])) out.push(gs[i]);
+        for (var i = 0; i < gs.length; i++) if (test(gs[i])) out.push(gs[i]);
         return out;
     }
+    function allCallouts(d) { return allOf(d, isCallout); }
 
     // ---------- 工作區：每個工作區各自有一份表格和編號 ----------
     // 物件算哪個工作區的：重疊最多的；都沒重疊（放在旁邊）= 最近的。b 是文件座標的範圍
@@ -160,16 +239,7 @@ $.global.CMF = (function () {
         return out;
     }
 
-    function selectedCallouts(d) {
-        var out = [], sel = d.selection;
-        if (!sel) return out;
-        for (var i = 0; i < sel.length; i++) {
-            var it = sel[i];
-            while (it && it.typename !== "Layer" && !isCallout(it)) it = it.parent;
-            if (isCallout(it) && !contains(out, it)) out.push(it);
-        }
-        return out;
-    }
+    function selectedLabels(d) { return selectedOwners(d, isLabel); }
 
     function norm(dx, dy, fx, fy) {
         var l = Math.sqrt(dx * dx + dy * dy);
@@ -235,16 +305,19 @@ $.global.CMF = (function () {
     // line：開放路徑，第一個錨點 = 編號端，最後一個錨點 = 指向產品端
     // （使用者畫的方向相反，呼叫前會先 reversePath）
     // key：對應的物件名稱（可省略）
-    function buildCallout(d, line, num, styleStr, container, key) {
+    // m：色號、說明（markParts 的那些），編號的位置改成色塊和文字，num、key 不用
+    function buildCallout(d, line, num, styleStr, container, key, m) {
         var o = parse(styleStr);
+        if (m && m.note) o.endStyle = o.noteEnd || "arrow";    // 說明的端點另外設定
+        if (m && m.noLine) o.endStyle = "none";
         var pts = line.pathPoints, n = pts.length;
         var S = pts[0].anchor, S1 = pts[1].anchor;
         var E = pts[n - 1].anchor, E1 = pts[n - 2].anchor;
         var lineColor = hexToColor(o.lineColor, d);
 
         var g = container.groupItems.add();
-        g.name = groupName(num, key);
-        g.note = makeNote(num, key, styleStr);
+        g.name = m ? markName(m) : groupName(num, key);
+        g.note = m ? markNote(m, styleStr) : makeNote(num, key, styleStr);
 
         line.move(g, ElementPlacement.PLACEATEND);
         line.name = "CMF_Line";
@@ -254,6 +327,7 @@ $.global.CMF = (function () {
         line.strokeWidth = Number(o.lineWidth);
         line.strokeDashes = [];
         line.strokeJoin = StrokeJoin.ROUNDENDJOIN;
+        if (m && m.noLine) line.stroked = false;
 
         // 端點
         var size = Number(o.endSize);
@@ -288,6 +362,8 @@ $.global.CMF = (function () {
                 finally { for (var pi = 0; pi < prefs.length; pi++) { try { app.preferences.setBooleanPreference(prefs[pi][0], prefs[pi][1]); } catch (eP) {} } }
             }
         }
+
+        if (m) { buildMark(d, g, o, S, S1, m); return g; }
 
         // 編號文字
         var t = g.textFrames.add();
@@ -338,9 +414,63 @@ $.global.CMF = (function () {
         return g;
     }
 
-    // 拆掉舊標註，用同一條線重建；沒指定 key 時保留原本對應的物件
-    function rebuild(d, g, num, styleStr, key) {
-        if (key === undefined) key = noteParts(g).key;
+    // 色號：[色塊][文字] 一行，說明：一段文字（往右拉靠左對齊、往左拉靠右、上下置中）。跟編號一樣沿著線的第一段往外推。
+    // 有色票名稱、文件裡也有這個色票時，色塊直接用色票（特別色印刷時才會對）
+    function buildMark(d, g, o, S, S1, m) {
+        if (m.arrow) return;
+        var dir = norm(S[0] - S1[0], S[1] - S1[1], -1, 0), fs = Number(o.fontSize);
+        var push = function (hw, hh) {        // 標籤中心離線頭多遠
+            var ex = Math.abs(dir[0]) > 0.0001 ? hw / Math.abs(dir[0]) : 1e9, ey = Math.abs(dir[1]) > 0.0001 ? hh / Math.abs(dir[1]) : 1e9;
+            return Number(o.gap) + Math.min(ex, ey);
+        };
+        var t = g.textFrames.add();
+        t.name = "CMF_Label";
+        t.contents = markLabel(m).replace(/\n/g, "\r");
+        var ca = t.textRange.characterAttributes;
+        ca.size = fs;
+        if (o.fontName) {
+            try { ca.textFont = app.textFonts.getByName(o.fontName); } catch (e) { /* 找不到字體就用預設 */ }
+        }
+        ca.fillColor = hexToColor(o.badge ? o.lineColor : o.textColor, d);
+        if (m.note) {
+            t.textRange.paragraphAttributes.justification = Math.abs(dir[0]) < 0.3 ? Justification.CENTER
+                : (dir[0] > 0 ? Justification.LEFT : Justification.RIGHT);
+        }
+        var b = glyphBounds(t), tw = b[2] - b[0], th = b[1] - b[3], far;
+        if (m.note) {
+            far = push(tw / 2, th / 2);
+            t.translate(S[0] + dir[0] * far - (b[0] + b[2]) / 2, S[1] + dir[1] * far - (b[1] + b[3]) / 2);
+            return;
+        }
+
+        var cs = Number(o.chipSize) > 0 ? Number(o.chipSize) : fs, none = m.hex === "none", pale = none;
+        if (!none) {
+            var v = parseInt(String(m.hex).slice(1), 16);
+            pale = (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) > 215;      // 太淺的加細框才看得到
+        }
+        var bw = Number(o.chipBorder) > 0 ? Number(o.chipBorder) : (pale ? Math.max(0.25, fs * 0.04) : 0);
+        var outer = cs + bw, cg = fs * 0.4, hw = (outer + cg + tw) / 2;
+        far = push(hw, Math.max(outer, th) / 2);
+        var C = [S[0] + dir[0] * far, S[1] + dir[1] * far], left = C[0] - hw;
+        var chip = g.pathItems.rectangle(C[1] + cs / 2, left + bw / 2, cs, cs), col = m.color || null;
+        chip.name = "CMF_Chip";
+        chip.filled = !none;
+        if (!none) {
+            if (!col && m.spot) { try { col = d.swatches.getByName(m.spot).color; } catch (eS) { col = null; } }
+            chip.fillColor = col || hexToColor(m.hex, d);
+        }
+        chip.stroked = bw > 0;
+        if (bw > 0) {
+            chip.strokeWidth = bw;
+            chip.strokeColor = hexToColor(o.chipBorderColor || "#808080", d);
+            chip.strokeDashes = [];
+        }
+        t.translate(left + outer + cg + tw / 2 - (b[0] + b[2]) / 2, C[1] - (b[1] + b[3]) / 2);
+    }
+
+    // 拆掉舊標註，用同一條線重建；沒指定 key 時保留原本對應的物件。m：色號、說明
+    function rebuild(d, g, num, styleStr, key, m) {
+        if (key === undefined && !m) key = noteParts(g).key;
         var line = findChild(g, "CMF_Line");
         if (!line) return null;
         var end = findChild(g, "CMF_End");
@@ -354,7 +484,7 @@ $.global.CMF = (function () {
             var container = g.parent; // 留在原本的圖層或群組裡
             line.move(g, ElementPlacement.PLACEBEFORE);
             g.remove();
-            var ng = buildCallout(d, line, num, styleStr, container, key);
+            var ng = buildCallout(d, line, num, styleStr, container, key, m);
             keepState(ng, locked, hidden);
             return ng;
         } finally { restoreTemp(saved); }
@@ -365,7 +495,8 @@ $.global.CMF = (function () {
         var r = { made: [], failed: 0, why: "" };
         for (var i = 0; i < cs.length; i++) {
             try {
-                var p = noteParts(cs[i]), ng = rebuild(d, cs[i], p.num, styleOf(p));
+                var m = isMark(cs[i]) ? markNow(cs[i]) : null, p = m || noteParts(cs[i]);
+                var ng = rebuild(d, cs[i], p.num, styleOf(p), undefined, m);
                 if (ng) r.made.push(ng); else r.failed++;
             } catch (e) { r.failed++; if (!r.why) r.why = e.message; }
         }
@@ -422,24 +553,46 @@ $.global.CMF = (function () {
         if (sel && sel.length) for (i = 0; i < sel.length; i++) if (matchFP(sel[i])) return sel[i];
         try {
             var items = pendingFP.layer.pathItems, n = Math.min(items.length, 60);
-            for (i = 0; i < n; i++) if (matchFP(items[i]) && !isCallout(items[i].parent)) return items[i];
+            for (i = 0; i < n; i++) if (matchFP(items[i]) && !isLabel(items[i].parent)) return items[i];
         } catch (e) {}
         return null;
     }
 
     var lastPage = 0;     // 剛畫好的標註在哪個工作區
-    function finalize(d, path, styleStr, page) {
-        var o = parse(styleStr), coords = useDocCoords();
-        try { lastPage = pageOf(d, path.geometricBounds); } finally { restoreCoords(coords); }
-        reversePath(path); // 鋼筆第一點是目標點，buildCallout 需要第一點是編號端
-        var num = nextNumber(d, o, lastPage, page);
-        buildCallout(d, path, num, styleStr, getLayer(d, true));
-        d.selection = null; // 取消選取，鋼筆下一次點擊會開始新路徑
-        if (d.artboards.getActiveArtboardIndex() !== lastPage) d.artboards.setActiveArtboardIndex(lastPage);   // 面板跟著換到這一頁
-        return num;
+    // 面板選了色號（kind = "swatch"：swText、swHex、swSpot）或說明（"note"：noteText，空白 = 只畫箭頭）；null = 編號
+    function newMark(o) {
+        var text;
+        if (o.kind === "note") {
+            text = cleanText(o.noteText);
+            return { hex: "#000000", text: text, spot: "", note: true, arrow: !text };
+        }
+        if (o.kind !== "swatch") return null;
+        return { hex: /^#[0-9a-f]{6}$/i.test(String(o.swHex)) ? String(o.swHex) : "none", text: cleanText(o.swText, true), spot: String(o.swSpot || "") };
     }
 
-    function doneRes(num) { return res(true, "已新增標註 " + num, num + 1, "done").replace(/\}$/, ',"page":' + lastPage + "}"); }
+    // 只點了一下就結束：色號、有文字的說明 = 不要引線，放在點的地方
+    function spotOnly(p, styleStr) {
+        var m = newMark(parse(styleStr));
+        return p.pathPoints.length === 1 && !!m && !m.arrow;
+    }
+
+    // 回傳 { msg, next }：next = 下一個編號（色號、說明沒有）
+    function finalize(d, path, styleStr, page) {
+        var o = parse(styleStr), coords = useDocCoords(), m = newMark(o), num = null;
+        try { lastPage = pageOf(d, path.geometricBounds); } finally { restoreCoords(coords); }
+        if (m && path.pathPoints.length === 1) {
+            var a = path.pathPoints[0].anchor;
+            m.noLine = true;
+            path.setEntirePath([[a[0], a[1]], [a[0] - 1, a[1]]]);
+        } else reversePath(path); // 鋼筆第一點是目標點，buildCallout 需要第一點是編號端
+        if (!m) num = nextNumber(d, o, lastPage, page);
+        buildCallout(d, path, num, styleStr, getLayer(d, true), "", m);
+        d.selection = null; // 取消選取，鋼筆下一次點擊會開始新路徑
+        if (d.artboards.getActiveArtboardIndex() !== lastPage) d.artboards.setActiveArtboardIndex(lastPage);   // 面板跟著換到這一頁
+        return m ? { msg: "已新增" + (m.arrow ? "箭頭" : (m.note ? "說明" : "色號「" + markLabel(m) + "」")), next: null } : { msg: "已新增標註 " + num, next: num + 1 };
+    }
+
+    function doneRes(r) { return res(true, r.msg, r.next, "done").replace(/\}$/, ',"page":' + lastPage + "}"); }
 
     function beginAdd() {
         try {
@@ -469,7 +622,7 @@ $.global.CMF = (function () {
 
             if (!sel || sel.length !== 1) return res(true, "", null, "idle");
             var it = sel[0];
-            if (it.typename !== "PathItem" || it.closed || isCallout(it.parent)) return res(true, "", null, "idle");
+            if (it.typename !== "PathItem" || it.closed || isLabel(it.parent)) return res(true, "", null, "idle");
             if (it.pathPoints.length >= 2) {
                 var a = it.pathPoints[0].anchor;
                 pendingFP = { x: a[0], y: a[1], layer: it.layer };
@@ -484,9 +637,9 @@ $.global.CMF = (function () {
             var d = getDoc(), p = findPending(d), sel = d.selection;
             pendingFP = null;
             // 輪詢還沒抓到指紋時，直接用目前選取的線
-            if (!p && sel && sel.length === 1 && sel[0].typename === "PathItem" && !sel[0].closed && !isCallout(sel[0].parent)) p = sel[0];
+            if (!p && sel && sel.length === 1 && sel[0].typename === "PathItem" && !sel[0].closed && !isLabel(sel[0].parent)) p = sel[0];
             if (!p) return res(false, "沒有正在畫的線", null, "idle");
-            if (p.pathPoints.length < 2) return res(false, "至少要點 2 個點", null, "drawing");
+            if (p.pathPoints.length < 2 && !spotOnly(p, styleStr)) return res(false, "至少要點 2 個點", null, "drawing");
             return doneRes(finalize(d, p, styleStr, page));
         } catch (e) { pendingFP = null; return res(false, e.message, null, "error"); }
     }
@@ -498,9 +651,9 @@ $.global.CMF = (function () {
             if (app.documents.length > 0) {
                 var d = app.activeDocument, p = findPending(d);
                 if (p && p.pathPoints.length >= 2 && styleStr) {
-                    var num = finalize(d, p, styleStr, page);
-                    msg = "已新增標註 " + num + "，結束新增";
-                    next = num + 1;
+                    var fr = finalize(d, p, styleStr, page);
+                    msg = fr.msg + "，結束新增";
+                    next = fr.next;
                 } else {
                     var sel = d.selection;
                     // 只點了第一下就結束時，刪掉留下的單一錨點
@@ -520,7 +673,7 @@ $.global.CMF = (function () {
             if (!sel || sel.length === 0) return res(false, "請先選取要轉換的線段");
             for (i = 0; i < sel.length; i++) {
                 var it = sel[i];
-                if (it.typename === "PathItem" && !it.closed && it.pathPoints.length >= 2 && !isCallout(it.parent)) lines.push(it);
+                if (it.typename === "PathItem" && !it.closed && it.pathPoints.length >= 2 && !isLabel(it.parent)) lines.push(it);
             }
             if (lines.length === 0) return res(false, "選取中沒有可用的開放路徑（請用鋼筆或線段工具畫線）");
 
@@ -633,10 +786,57 @@ $.global.CMF = (function () {
     // 編號表：列出每個編號、數量和對應的物件。items：Excel 清單用的；page：目前工作區的
     function listNumbers() {
         try {
-            if (app.documents.length === 0) return '{"ok":true,"doc":null,"items":[],"page":[]}';
+            if (app.documents.length === 0) return '{"ok":true,"doc":null,"items":[],"page":[],"marks":[]}';
             var d = app.activeDocument;
-            return '{"ok":true,"doc":"' + esc(docKey(d)) + '","items":' + numberList(excelCallouts(d)) + ',"page":' + numberList(pageCallouts(d)) + '}';
+            return '{"ok":true,"doc":"' + esc(docKey(d)) + '","items":' + numberList(excelCallouts(d)) + ',"page":' + numberList(pageCallouts(d)) + ',"marks":' + swatchList(d) + '}';
         } catch (e) { return res(false, e.message); }
+    }
+
+    // 這個工作區標了哪些色號、各幾個
+    function pageSwatches(d, ab) { return onPage(d, allOf(d, function (g) { return isMark(g) && String(g.note).indexOf(TAG_SW) === 0; }), ab); }
+    function isColor(m, text, hex) { return markLabel(m) === text && sameHex(m.hex, hex); }
+
+    function swatchList(d) {
+        var gs = pageSwatches(d), seen = [], out = [], i, k;
+        for (i = 0; i < gs.length; i++) {
+            var m = markNow(gs[i]);
+            for (k = 0; k < seen.length; k++) if (isColor(m, seen[k].text, seen[k].hex)) break;
+            if (k === seen.length) seen.push({ text: markLabel(m), hex: m.hex, spot: m.spot, count: 0 });
+            seen[k].count++;
+        }
+        for (i = 0; i < seen.length; i++) {
+            out.push('{"text":"' + esc(seen[i].text) + '","hex":"' + esc(seen[i].hex) + '","spot":"' + esc(seen[i].spot) + '","count":' + seen[i].count + "}");
+        }
+        return "[" + out.join(",") + "]";
+    }
+
+    // 選取某個色號的所有標註，並把畫面移過去。o = { text, hex, page }
+    function selectSwatch(optStr) {
+        try {
+            var d = getDoc(), o = parse(optStr), gs = pageSwatches(d, o.page), hit = [];
+            for (var i = 0; i < gs.length; i++) if (isColor(markNow(gs[i]), o.text, o.hex)) hit.push(gs[i]);
+            if (!hit.length) return res(false, "找不到色號「" + o.text + "」");
+            d.selection = hit;
+            var b = hit[0].geometricBounds;
+            d.views[0].centerPoint = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+            return res(true, "已選取色號「" + o.text + "」（" + hit.length + " 個）");
+        } catch (e) { return res(false, e.message); }
+    }
+
+    // 表格改了顏色：這個工作區標著那個顏色的色號跟著換（jsx/table.jsx）。list = [[原本的文字, 原本的色碼, 新的文字, 新的色碼], ...]
+    function recolor(d, list, ab) {
+        var gs = list.length ? pageSwatches(d, ab) : [], i, k;
+        for (i = 0; i < gs.length; i++) {
+            var m = markNow(gs[i]);
+            for (k = 0; k < list.length; k++) {
+                if (!isColor(m, list[k][0], list[k][1])) continue;
+                if (!sameHex(list[k][1], list[k][3])) { m.color = null; m.spot = ""; }
+                m.text = list[k][2];
+                m.hex = list[k][3];
+                rebuild(d, gs[i], 0, m.style, undefined, m);
+                break;
+            }
+        }
     }
 
     function numberList(cs) {
@@ -740,11 +940,11 @@ $.global.CMF = (function () {
     // 套用到全部：這個工作區的標註套用目前樣式
     function syncAll(styleStr, page) {
         try {
-            var d = getDoc(), all = pageCallouts(d, page);
+            var d = getDoc(), all = onPage(d, allOf(d, isLabel), page);
             if (all.length === 0) return res(true, "沒有標註" + pageNote(d, page));
             var on = onArtboards(d, all);
             if (!on.inside.length) return res(true, "標註都在工作區外面，沒有同步（要改它們，選取後按「套用到選取」）");
-            var sel = selectedCallouts(d);
+            var sel = selectedLabels(d);
             var r = rebuildMany(d, on.inside, function () { return styleStr; });
             if (sel.length === 0) d.selection = null;
             return res(r.made.length > 0, "已同步 " + r.made.length + " 個標註的樣式" + pageNote(d, page) + failNote(r) + outsideNote(on.outside));
@@ -754,7 +954,7 @@ $.global.CMF = (function () {
     // 套用到選取的標註
     function restyle(styleStr) {
         try {
-            var d = getDoc(), cs = selectedCallouts(d);
+            var d = getDoc(), cs = selectedLabels(d);
             if (cs.length === 0) return res(false, "請先選取標註");
             var r = rebuildMany(d, cs, function () { return styleStr; });
             d.selection = r.made;
@@ -762,10 +962,106 @@ $.global.CMF = (function () {
         } catch (e) { return res(false, e.message); }
     }
 
+    // ---------- 對齊標籤 ----------
+    // 選取兩個以上的標註（編號、色號、文字說明都可以），標籤排整齊；線指著產品的那一端不動，只移動標籤那一端。
+    // o.dir："row" 排成一橫排（標籤的中線對齊）、"col" 排成一直列（標籤在線的右邊 = 左緣對齊，在左邊 = 右緣對齊）；
+    // 省略 = 自動：標籤左右散開排成一橫排，上下散開排成一直列。
+    // 對齊到離產品最遠的那個：標籤大多在線頭的下面（或右邊）就對齊最下面（最右邊）的，反之最上面（最左邊）。
+    // 標籤的位置跟線的方向有關，所以移動、重建之後再量一次，最多修正 3 次
+
+    // 標籤（編號、圓圈、色塊、文字）的外框 [左, 上, 右, 下]
+    function labelBox(g) {
+        var b = null;
+        for (var i = 0; i < g.pageItems.length; i++) {
+            var it = g.pageItems[i];
+            if (it.name !== "CMF_Label" && it.name !== "CMF_Badge" && it.name !== "CMF_Chip") continue;
+            var q = it.geometricBounds;
+            b = b ? [Math.min(b[0], q[0]), Math.max(b[1], q[1]), Math.max(b[2], q[2]), Math.min(b[3], q[3])] : [q[0], q[1], q[2], q[3]];
+        }
+        if (!b) {
+            // 只畫箭頭（沒有標籤）：用線的尾端
+            var line = findChild(g, "CMF_Line");
+            if (line) { var S = line.pathPoints[0].anchor; b = [S[0], S[1], S[0], S[1]]; }
+        }
+        return b;
+    }
+
+    // 線頭（標籤那一端）移動 delta；線的第二段跟對齊的方向垂直（折線的橫線、直線）時，轉折點一起移，橫線才會維持水平
+    function shiftLabelEnd(g, axis, delta) {
+        var line = findChild(g, "CMF_Line");
+        if (!line) return false;
+        var pts = line.pathPoints, n = pts.length, k = axis === "y" ? 1 : 0;
+        var move = function (p) {
+            var a = [p.anchor[0], p.anchor[1]];
+            a[k] += delta;
+            p.anchor = a; p.leftDirection = a; p.rightDirection = a;
+        };
+        var S = pts[0].anchor, S1 = pts[1].anchor;
+        if (isMark(g) && markParts(g).noLine) { for (var i = 0; i < n; i++) move(pts[i]); return true; }   // 沒有箭頭：整個移
+        if (n > 2 && Math.abs(S[k] - S1[k]) < 0.5) move(pts[1]);
+        move(pts[0]);
+        return true;
+    }
+
+    function alignLabels(optStr) {
+        try {
+            var o = optStr ? parse(optStr) : {};
+            var d = getDoc(), gs = selectedOwners(d, isLabel), i, pass;
+            if (gs.length < 2) return res(false, "請選取兩個以上的標註");
+            var boxes = [], tips = [], minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
+            for (i = 0; i < gs.length; i++) {
+                var b = labelBox(gs[i]), line = findChild(gs[i], "CMF_Line");
+                if (!b || !line) return res(false, "「" + gs[i].name + "」找不到標籤或引線");
+                var c = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+                boxes.push(b);
+                tips.push(line.pathPoints[line.pathPoints.length - 1].anchor);
+                minx = Math.min(minx, c[0]); maxx = Math.max(maxx, c[0]);
+                miny = Math.min(miny, c[1]); maxy = Math.max(maxy, c[1]);
+            }
+            var row = o.dir === "row" ? true : (o.dir === "col" ? false : maxx - minx >= maxy - miny), below = 0, right = 0;
+            for (i = 0; i < gs.length; i++) {
+                var cc = [(boxes[i][0] + boxes[i][2]) / 2, (boxes[i][1] + boxes[i][3]) / 2];
+                below += cc[1] < tips[i][1] ? 1 : -1;
+                right += cc[0] > tips[i][0] ? 1 : -1;
+            }
+            // 對齊用的值：橫排 = 中線的 y；直列 = 左緣（標籤在右邊）或右緣的 x
+            var useLeft = right >= 0;
+            var valueOf = function (b) { return row ? (b[1] + b[3]) / 2 : (useLeft ? b[0] : b[2]); };
+            var target = null;
+            for (i = 0; i < gs.length; i++) {
+                var v = valueOf(boxes[i]);
+                if (target === null) target = v;
+                else if (row) target = below >= 0 ? Math.min(target, v) : Math.max(target, v);
+                else target = useLeft ? Math.max(target, v) : Math.min(target, v);
+            }
+            var failed = 0, why = "";
+            for (pass = 0; pass < 3; pass++) {
+                var moved = false;
+                for (i = 0; i < gs.length; i++) {
+                    if (!gs[i]) continue;
+                    var bx = labelBox(gs[i]), delta = bx ? target - valueOf(bx) : 0;
+                    if (Math.abs(delta) < 0.05) continue;
+                    var saved = openAncestors(gs[i]);
+                    try { shiftLabelEnd(gs[i], row ? "y" : "x", delta); } finally { restoreTemp(saved); }
+                    var r = rebuildMany(d, [gs[i]], function (p) { return p.style; });
+                    if (r.made.length) gs[i] = r.made[0];
+                    else { gs[i] = null; failed++; if (!why) why = r.why; }
+                    moved = true;
+                }
+                if (!moved) break;
+            }
+            var made = [];
+            for (i = 0; i < gs.length; i++) if (gs[i]) made.push(gs[i]);
+            d.selection = made;
+            return res(made.length > 0, "已把 " + made.length + " 個標註" + (row ? "排成一橫排" : "排成一直列") +
+                failNote({ failed: failed, why: why }));
+        } catch (e) { return res(false, e.message); }
+    }
+
     // 移動過線條錨點後，用原本樣式重新排版
     function relayout() {
         try {
-            var d = getDoc(), cs = selectedCallouts(d);
+            var d = getDoc(), cs = selectedLabels(d);
             if (cs.length === 0) return res(false, "請先選取要重新排版的標註");
             var r = rebuildMany(d, cs, function (p) { return p.style; });
             d.selection = r.made;
@@ -775,7 +1071,7 @@ $.global.CMF = (function () {
 
     function selectAll(page) {
         try {
-            var d = getDoc(), cs = pageCallouts(d, page);
+            var d = getDoc(), cs = onPage(d, allOf(d, isLabel), page);
             if (cs.length === 0) return res(false, "沒有標註" + pageNote(d, page));
             d.selection = cs;
             return res(true, "已選取 " + cs.length + " 個標註" + pageNote(d, page));
@@ -818,16 +1114,16 @@ $.global.CMF = (function () {
         return null; // 無色、圖樣
     }
 
-    // prefer："fill" 或 "stroke"，找不到時改用另一個
+    // 物件的顏色（Color 物件）。prefer："fill" 或 "stroke"，找不到時改用另一個
     function itemColor(it, prefer) {
         var t = it.typename, i, c;
         if (t === "TextFrame" || t === "TextRange") {
             var tr = t === "TextFrame" ? it.textRange : it;
-            try { return colorToHex(tr.characterAttributes.fillColor); } catch (e) { return null; }
+            try { c = tr.characterAttributes.fillColor; return colorToHex(c) ? c : null; } catch (e) { return null; }
         }
         if (t === "PathItem") {
-            var f = it.filled ? colorToHex(it.fillColor) : null;
-            var s = it.stroked ? colorToHex(it.strokeColor) : null;
+            var f = it.filled && colorToHex(it.fillColor) ? it.fillColor : null;
+            var s = it.stroked && colorToHex(it.strokeColor) ? it.strokeColor : null;
             return prefer === "stroke" ? (s || f) : (f || s);
         }
         if (t === "CompoundPathItem" && it.pathItems.length) return itemColor(it.pathItems[0], prefer);
@@ -835,6 +1131,15 @@ $.global.CMF = (function () {
             for (i = 0; i < it.pageItems.length; i++) { c = itemColor(it.pageItems[i], prefer); if (c) return c; }
         }
         return null;
+    }
+
+    // 特別色、全域色票的名稱（例如 PANTONE 186 C），網點不是 100% 時加上 %；一般的顏色 = 空字串
+    function spotName(c) {
+        if (!c || c.typename !== "SpotColor") return "";
+        var n = "";
+        try { n = c.spot.name; } catch (e) { return ""; }
+        if (!n || n.charAt(0) === "[") return "";
+        return n + (c.tint < 99.5 ? " " + Math.round(c.tint) + "%" : "");
     }
 
     function beginPick() {
@@ -854,10 +1159,10 @@ $.global.CMF = (function () {
             var isText = sel.typename === "TextRange"; // 用文字工具選取文字時，selection 是 TextRange 而不是陣列
             if (!isText && sel.length === 0) return res(true, "", null, "idle");
             var it = isText ? sel : sel[0];
-            var hex = itemColor(it, o.prefer);
+            var col = itemColor(it, o.prefer), hex = colorToHex(col), spot = spotName(col);
             d.selection = null;
             if (!hex) return res(false, "這個物件沒有可取用的顏色（無色或圖樣）", null, "done");
-            return '{"ok":true,"msg":"已取色 ' + hex + '","hex":"' + hex + '","state":"done"}';
+            return '{"ok":true,"msg":"已取色 ' + esc(spot || hex) + '","hex":"' + hex + '","spot":"' + esc(spot) + '","state":"done"}';
         } catch (e) { return res(false, e.message, null, "done"); }
     }
 
@@ -1030,14 +1335,14 @@ $.global.CMF = (function () {
 
     // 標註備註裡跟尺寸有關的樣式也跟著縮放，之後重新編號、重新排版才會維持縮放後的大小
     function scaleNote(g, s) {
-        var p = noteParts(g);
-        var re = /"(fontSize|badgePadding|badgeStrokeWidth|lineWidth|endSize|styleScale|gap)"\s*:\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?)/g;
+        var p = isMark(g) ? markParts(g) : noteParts(g);
+        var re = /"(fontSize|badgePadding|badgeStrokeWidth|lineWidth|endSize|styleScale|gap|chipSize|chipBorder)"\s*:\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?)/g;
         var style = p.style.replace(re, function (m, k, v) {
             return '"' + k + '":' + roundTo(Number(v) * s, 3);
         });
         // 舊的標註沒有 styleScale（= 100%）：補上，之後重新產生時繪圖樣式的線寬才會維持縮放後的大小
         if (!/"styleScale"\s*:/.test(style)) style = style.replace(/\}\s*$/, ',"styleScale":' + roundTo(100 * s, 3) + "}");
-        if (style !== p.style) g.note = makeNote(p.num, p.key, style);
+        if (style !== p.style) g.note = isMark(g) ? markNote(p, style) : makeNote(p.num, p.key, style);
     }
 
     function jsonNum(v) { return isFinite(v) ? String(v) : "0"; }
@@ -1149,7 +1454,7 @@ $.global.CMF = (function () {
                 units = keep;
             }
             // 先判斷標註、尺寸在不在範圍內（縮放後位置就變了）
-            var callouts = allCallouts(d), scaledCallouts = [];
+            var callouts = allOf(d, isLabel), scaledCallouts = [];
             for (i = 0; i < callouts.length; i++) if (inScope(topItem(callouts[i]))) scaledCallouts.push(callouts[i]);
             var dims = allDims(d), scaledDims = [];
             for (i = 0; i < dims.length; i++) if (inScope(topItem(dims[i]))) scaledDims.push(dims[i]);
@@ -1279,11 +1584,7 @@ $.global.CMF = (function () {
         return it && it.typename === "GroupItem" && it.note && String(it.note).indexOf(DIM_TAG + "|") === 0;
     }
 
-    function allDims(d) {
-        var out = [], gs = d.groupItems;
-        for (var i = 0; i < gs.length; i++) if (isDim(gs[i])) out.push(gs[i]);
-        return out;
-    }
+    function allDims(d) { return allOf(d, isDim); }
 
     // 往上找第一個符合 test 的群組（自己也算）
     function ownerOf(it, test) {
@@ -1310,7 +1611,7 @@ $.global.CMF = (function () {
     function measuredItems(d) {
         var out = [], items = selectedItems(d);
         for (var i = 0; i < items.length; i++) {
-            if (!ownerOf(items[i], isDim) && !ownerOf(items[i], isCallout)) out.push(items[i]);
+            if (!ownerOf(items[i], isDim) && !ownerOf(items[i], isLabel)) out.push(items[i]);
         }
         return out;
     }
@@ -1685,6 +1986,7 @@ $.global.CMF = (function () {
         if (gm.t === "lin") s += ',"p1":' + ptStr(gm.p1) + ',"p2":' + ptStr(gm.p2) + ',"a":' + ptStr(gm.a) + ',"n":' + ptStr(gm.n);
         else s += ',"c":' + ptStr(gm.c) + ',"r":' + jsonNum(gm.r) + ',"u":' + ptStr(gm.u) + (gm.out ? ',"out":1' : "") +
             (gm.x !== undefined ? ',"x":' + jsonNum(gm.x) : "") + (gm.q > 1 ? ',"q":' + gm.q : "");
+        if (gm.free) s += ',"free":1';
         if (gm.z > 0) s += ',"z":' + jsonNum(gm.z);
         return s + ',"off":' + jsonNum(gm.off) + ',"ref":[' + ptStr(gm.ref[0]) + "," + ptStr(gm.ref[1]) + "]}";
     }
@@ -1720,7 +2022,7 @@ $.global.CMF = (function () {
     function simGeom(gm, T) {
         var o = { t: gm.t, off: gm.off * T.s };
         if (gm.t === "lin") {
-            o.p1 = simPt(T, gm.p1); o.p2 = simPt(T, gm.p2); o.a = simDir(T, gm.a); o.n = simDir(T, gm.n);
+            o.p1 = simPt(T, gm.p1); o.p2 = simPt(T, gm.p2); o.a = simDir(T, gm.a); o.n = simDir(T, gm.n); o.free = gm.free;
         } else {
             o.c = simPt(T, gm.c); o.r = gm.r * T.s; o.u = simDir(T, gm.u); o.out = gm.out; o.q = gm.q;
             if (gm.x !== undefined) o.x = gm.x * T.s;
@@ -1745,7 +2047,7 @@ $.global.CMF = (function () {
     function rebuildDim(d, g, styleStr, withOffset) {
         var p = dimNote(g), gm = dimGeomNow(g, p);
         if (!gm) return null;
-        if (withOffset && gm.t === "lin") {
+        if (withOffset && gm.t === "lin" && !gm.free) {      // 兩點距離就畫在點的位置，沒有「距離」
             var off = /"offset"\s*:\s*([0-9.eE+-]+)/.exec(styleStr || "");
             if (off && Number(off[1]) >= 0) gm.off = Number(off[1]);
         }
@@ -2059,6 +2361,46 @@ $.global.CMF = (function () {
         } catch (e) { return res(false, e.message); }
     }
 
+    // ---- 兩點距離 ----
+    // 面板切到鋼筆，點兩下（起點 → 終點）標一個，接著可以再點下一個。幾何跟寬高一樣是 lin，多一個 free = 1：
+    // 距離 0、沒有延伸線；數字在線的上面（直的在左邊）。
+    // 看過只有 1 個錨點的新線才算：原本就有的線選到了不會被拿去標
+    var lenSeen = null;
+
+    function lenLine(d) {
+        var sel = d.selection, it = sel && sel.length === 1 ? sel[0] : null;
+        return it && it.typename === "PathItem" && !it.closed && !ownerOf(it, isDim) && !ownerOf(it, isLabel) ? it : null;
+    }
+
+    function dimLenPoll(styleStr) {
+        try {
+            if (app.documents.length === 0) return res(true, "", null, "idle");
+            var d = app.activeDocument, it = lenLine(d);
+            if (!it) return res(true, "", null, "idle");
+            var pts = it.pathPoints, p = pts[0].anchor, seen = lenSeen;
+            if (pts.length === 1) { lenSeen = [p[0], p[1]]; return res(true, "", null, "drawing"); }
+            if (pts.length !== 2 || !seen || Math.abs(p[0] - seen[0]) > 0.01 || Math.abs(p[1] - seen[1]) > 0.01) return res(true, "", null, "idle");
+            var q = pts[1].anchor, p1 = [p[0], p[1]], p2 = [q[0], q[1]], v = vsub(p2, p1), l = vlen(v);
+            lenSeen = null;
+            it.remove();
+            d.selection = null;      // 鋼筆下一次點擊會開始新的線
+            if (l < 0.01) return res(false, "兩個點在同一個位置，沒有標", null, "drawing");
+            var a = [v[0] / l, v[1] / l], back = a[0] < -0.0001 || (Math.abs(a[0]) <= 0.0001 && a[1] < 0);
+            var g = buildDim(d, getLayer(d, true, DIM_LAYER), { t: "lin", p1: p1, p2: p2, a: a, n: back ? [a[1], -a[0]] : [-a[1], a[0]], off: 0, free: 1 }, styleStr);
+            return res(true, "已標註 " + findChild(g, "DIM_Text").contents, null, "done");
+        } catch (e) { return res(false, e.message, null, "error"); }
+    }
+
+    function dimLenEnd() {
+        try {
+            var it = app.documents.length ? lenLine(app.activeDocument) : null;
+            if (it && lenSeen && it.pathPoints.length < 2) it.remove();
+            lenSeen = null;
+            selectToolSafe("Adobe Select Tool");
+            return res(true, "已結束兩點距離", null, "idle");
+        } catch (e) { return res(false, e.message); }
+    }
+
     // 面板顯示用：選取物件合起來的寬高（pt）、文件單位；o.visible = 含線寬
     function dimInfo(optStr) {
         try {
@@ -2141,20 +2483,20 @@ $.global.CMF = (function () {
     // 兩種都選了就都回傳，面板用自己分頁的那一種
     function pickStyle() {
         try {
-            var d = getDoc(), dims = selectedOwners(d, isDim), cs = selectedOwners(d, isCallout), out = '{"ok":true';
+            var d = getDoc(), dims = selectedOwners(d, isDim), cs = selectedLabels(d), out = '{"ok":true';
             if (!dims.length && !cs.length) return res(false, "請先選取要吸取樣式的尺寸或標註");
             if (dims.length) {
                 var g = dims[0], p = dimNote(g), gm, st;
                 try { gm = dimGeomNow(g, p) || parse(p.geom); st = flatJson(parse(p.style)); }
                 catch (eD) { return res(false, "「" + (g.name || "尺寸") + "」的樣式記錄讀不到（" + eD.message + "）"); }
-                out += ',"dim":' + st + ',"dimGeom":' + flatJson({ t: gm.t, off: Number(gm.off), x: gm.x, out: gm.out, z: gm.z * docScaleFactor(d) }) +
+                out += ',"dim":' + st + ',"dimGeom":' + flatJson({ t: gm.t, free: gm.free, off: Number(gm.off), x: gm.x, out: gm.out, z: gm.z * docScaleFactor(d) }) +
                     ',"dimName":"' + esc(g.name) + '","dims":' + dims.length;
             }
             if (cs.length) {
-                var q = noteParts(cs[0]), cst;
+                var mk = isMark(cs[0]), q = mk ? markParts(cs[0]) : noteParts(cs[0]), cst;
                 try { cst = flatJson(parse(q.style)); }
-                catch (eC) { return res(false, "標註 " + q.num + " 的樣式記錄讀不到（" + eC.message + "）"); }
-                out += ',"callout":' + cst + ',"num":' + jsonNum(q.num) + ',"callouts":' + cs.length;
+                catch (eC) { return res(false, "「" + cs[0].name + "」的樣式記錄讀不到（" + eC.message + "）"); }
+                out += ',"callout":' + cst + ',"num":' + jsonNum(q.num) + ',"label":"' + esc(mk ? cs[0].name : "標註 " + q.num) + '","callouts":' + cs.length;
             }
             return out + "}";
         } catch (e) { return res(false, e.message); }
@@ -2191,7 +2533,8 @@ $.global.CMF = (function () {
         _: {
             getDoc: getDoc, docKey: docKey, esc: esc, getLayer: getLayer, hexToColor: hexToColor, colorToHex: colorToHex, hasGlyph: hasGlyph,
             openAncestors: openAncestors, restoreTemp: restoreTemp, keepState: keepState, artboardOf: artboardOf, pageOf: pageOf, pageIndex: pageIndex,
-            useDocCoords: useDocCoords, restoreCoords: restoreCoords, numbers: numbers, mapNumbers: mapNumbers, removeNumbers: removeNumbers
+            useDocCoords: useDocCoords, restoreCoords: restoreCoords, numbers: numbers, mapNumbers: mapNumbers, removeNumbers: removeNumbers,
+            recolor: recolor, selectedLabels: selectedLabels
         },
         beginAdd: beginAdd,
         pollAdd: pollAdd,
@@ -2201,6 +2544,8 @@ $.global.CMF = (function () {
         renumber: renumber,
         listNumbers: listNumbers,
         selectNumber: selectNumber,
+        selectSwatch: selectSwatch,
+        alignLabels: alignLabels,
         syncAll: syncAll,
         restyle: restyle,
         relayout: relayout,
@@ -2218,6 +2563,8 @@ $.global.CMF = (function () {
         dimAdd: dimAdd,
         dimInfo: dimInfo,
         dimSync: dimSync,
+        dimLenPoll: dimLenPoll,
+        dimLenEnd: dimLenEnd,
         dimRestyle: dimRestyle,
         dimSelectAll: dimSelectAll,
         dimToggle: dimToggle,

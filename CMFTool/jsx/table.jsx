@@ -580,15 +580,36 @@ $.global.CMFTable = (function () {
 
     // 面板每秒問一次，有變才重新讀：目前的工作區；sig = 在成品上直接改過、還沒讀回去的地方。
     // 只看表格圖層裡的，圖很複雜時也快
-    function page() {
+    // marks：標註分頁開著，順便回報選了幾個標註（選兩個以上才出現對齊按鈕）
+    function page(marks) {
         var coords = H().useDocCoords();
         try {
             if (app.documents.length === 0) return '{"ok":true,"doc":null}';
             var d = app.activeDocument;
             var ab = d.artboards.getActiveArtboardIndex();
-            return '{"ok":true,"doc":' + json(H().docKey(d)) + ',"ab":' + ab + ',"name":' + json(d.artboards[ab].name) + ',"sig":' + json(canvasSig(d, ab)) + "}";
+            return '{"ok":true,"doc":' + json(H().docKey(d)) + ',"ab":' + ab + ',"name":' + json(d.artboards[ab].name) + ',"sig":' + json(canvasSig(d, ab)) +
+                (marks ? ',"labels":' + H().selectedLabels(d).length : "") + "}";
         } catch (e) { return fail(e); }
         finally { H().restoreCoords(coords); }
+    }
+
+    // 表格改了哪些顏色：[[原本的文字, 原本的色碼, 新的文字, 新的色碼], ...]。同一列才比；別列還在用原本的顏色就不算
+    function colorOf(r) { return [r.color || String(r.hex || "").toUpperCase(), r.hex || "none"]; }
+    function recolored(was, now) {
+        var out = [], used = {}, i, k;
+        for (i = 0; i < now.rows.length; i++) used[colorOf(now.rows[i]).join("|")] = true;
+        for (i = 0; i < was.rows.length; i++) {
+            var a = colorOf(was.rows[i]);
+            if (!(was.rows[i].color || was.rows[i].hex) || used[a.join("|")]) continue;
+            for (k = 0; k < now.rows.length; k++) {
+                var r = now.rows[k], b = colorOf(r);
+                if (r.n !== was.rows[i].n || !(r.color || r.hex)) continue;
+                out.push([a[0], a[1], b[0], b[1]]);
+                used[a.join("|")] = true;
+                break;
+            }
+        }
+        return out;
     }
 
     function canvasSig(d, ab) {
@@ -658,10 +679,13 @@ $.global.CMFTable = (function () {
             var ab = H().pageIndex(d, o.artAb), newT = table && !groupsOf(d, T, ab).length, newI = info && !groupsOf(d, I, ab).length;
             var before = revOf(d, ab);
             var base = !info && o.base && o.baseAb >= 0 && groupsOf(d, I, o.baseAb).length ? cleanInfo(o.base) : null;
+            var colors = [];
             if (table && !newT) {
+                var m0 = metaOf(groupsOf(d, T, ab)[0], T), was = m0 && m0.data && !(o.moves && o.moves.length) && !(o.drops && o.drops.length) ? cleanTable(m0.data) : null;
                 keepCanvas(d, T, cleanTable, table, ab);
                 table.title = keepCanvas(d, N, cleanTitle, { text: table.title, st: table.st }, ab).text;
                 n += updateTable(d, table, ab);
+                if (was) colors = recolored(was, table);
             }
             if (info && !newI) n += update(d, I, keepCanvas(d, I, cleanInfo, info, ab), cleanInfo, false, ab);
             if (base) n += update(d, I, base, cleanInfo, false, o.baseAb);
@@ -673,6 +697,7 @@ $.global.CMFTable = (function () {
             if (own || info) n += updateArt(d, own, ab, info || base || own, info ? ab : (base ? o.baseAb : -1));
             if (o.drops && o.drops.length) H().removeNumbers(d, o.drops, ab);
             if (o.moves && o.moves.length) H().mapNumbers(d, o.moves, ab);     // 最後才換：前面失敗時標註還沒動，面板可以再試一次
+            H().recolor(d, colors, ab);
             var named = nameArtboard(d, ab, before);
             if (!sel || !sel.length) d.selection = null;
             return '{"ok":true,"named":' + json(named) + ',"changed":' + n + ',"created":' + (newT || newI ? "true" : "false") + "}";

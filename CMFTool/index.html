@@ -24,12 +24,24 @@
 
 <!-- ==================== 標註 ==================== -->
 <section class="page" id="page-callout" role="tabpanel">
+  <!-- 要標哪一種（js/callout.js）：下面的清單、按鈕、樣式的圖跟著換 -->
+  <div class="seg kinds" id="kindSeg" role="group" aria-label="要標哪一種">
+    <button type="button" data-v="number" title="編號：對應表格的零件">編號</button>
+    <button type="button" data-v="swatch" title="色號：色塊和顏色名稱，例如 PANTONE 186 C">色號</button>
+    <button type="button" data-v="note" title="說明：箭頭和一段文字，也可以只畫箭頭">說明</button>
+  </div>
   <button class="add" id="btnAdd">新增標註</button>
   <button class="btn strong hidden" id="btnFinish">完成這條線</button>
 
   <div class="sect">
+    <textarea id="noteText" rows="3" placeholder="文字（空白 = 只畫箭頭）" aria-label="說明的文字" spellcheck="false" hidden></textarea>
     <div class="numtable" id="numTable"><div class="empty">還沒有標註</div></div>
-    <div class="pair mt">
+    <!-- 色號：表格沒有的顏色 -->
+    <div class="pair mt" id="otherRow" hidden>
+      <div class="other-color"><input type="color" id="swColor" value="#808080" title="其他顏色：按滴管點圖上的物件，特別色和全域色票會帶入名稱"></div>
+      <input type="text" id="swText" class="grow" placeholder="其他顏色，例如 PANTONE 186 C" aria-label="其他顏色的文字" spellcheck="false" autocomplete="off">
+    </div>
+    <div class="pair mt" id="sortRow">
       <select id="sortMode" aria-label="排序方式" title="從圖上的哪裡開始排">
         <option value="clockwise">順時針</option>
         <option value="topdown">由上到下</option>
@@ -38,6 +50,10 @@
       <button class="btn" id="btnRenumber" title="依標註在圖上的位置重新排序，編號和表格一起換；還沒標的零件排在後面">依位置排序</button>
     </div>
     <!-- 需要的時候才出現 -->
+    <div class="pair mt" id="alignRow" hidden>
+      <button class="btn grow" id="btnAlignRow" title="選取的標註標籤排成一橫排，箭頭指的位置不動">排成一橫排</button>
+      <button class="btn grow" id="btnAlignCol" title="選取的標註標籤排成一直列，箭頭指的位置不動">排成一直列</button>
+    </div>
     <div class="parts-more" id="partsMore" hidden>
       <span class="sect-meta warn" id="tableInfo"></span>
       <button class="link" id="btnGaps" hidden title="編號中間有空號：後面的往前補，變成連續的">補齊空號</button>
@@ -63,7 +79,7 @@
 
     <details class="more" id="styleMore" data-key="styleFine">
       <summary>細節</summary>
-    <div class="row" data-for="text badge">
+    <div class="row for-number" data-for="text badge">
       <label>編號</label>
       <div class="seg" id="lookSeg" role="group" aria-label="編號的樣子">
         <button type="button" data-v="solid" title="實心圓"><span class="lk solid">3</span></button>
@@ -71,7 +87,17 @@
         <button type="button" data-v="plain" title="只有數字"><span class="lk">3</span></button>
       </div>
     </div>
-    <div class="row" data-for="end">
+    <div class="row" data-for="end" id="noteEndRow">
+      <label>端點</label>
+      <div>
+        <select id="noteEnd" aria-label="說明的端點">
+          <option value="arrow">箭頭</option>
+          <option value="dot">圓點</option>
+          <option value="none">無</option>
+        </select>
+      </div>
+    </div>
+    <div class="row" data-for="end" id="endRow">
       <label>端點</label>
       <div>
         <select id="endStyle" aria-label="端點">
@@ -108,7 +134,7 @@
       <input type="hidden" id="fontName">
     </div>
       <div data-pane="text">
-        <div class="row">
+        <div class="row for-number">
           <label for="textColor">數字顏色</label>
           <div class="pair">
             <input type="number" id="fontSize" min="1" step="0.5" value="10" hidden>
@@ -194,6 +220,7 @@
       <label class="ticon" for="dimTypeRad" title="圓弧、圓角的半徑；同樣大小的圓角標一個" aria-label="半徑"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M4 17v-7a6 6 0 0 1 6-6h7"/><path d="M10 10 6 6"/><circle cx="10" cy="10" r="1" fill="currentColor" stroke="none"/></svg></label>
     </div>
     <span class="sp"></span>
+    <button class="btn len" id="btnDimLen" type="button" aria-pressed="false" title="兩點距離：在圖上點起點、點終點，標中間的距離（按住 Shift 是水平、垂直或 45°）" aria-label="兩點距離"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="3" cy="10" r="1.4"/><circle cx="17" cy="10" r="1.4"/><path d="M6.5 10h7M8.3 8 6.3 10l2 2M11.7 8l2 2-2 2"/></svg></button>
     <button class="go" id="btnDimAdd" title="標尺寸：照選好的類型和位置，標註選取的物件" aria-label="標尺寸"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="11" width="16" height="16" rx="1.5"/><path d="M5 6h16M5 4v4M21 4v4M26 11v16M24 11h4M24 27h4"/></svg></button>
   </div>
   <!-- 示範框：照目前的樣式畫一個尺寸，左上角切換標矩形（寬、高）或標圓（直徑）。點文字、尺寸線、端點、延伸線，

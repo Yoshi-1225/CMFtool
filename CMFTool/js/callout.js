@@ -4,7 +4,7 @@
   var cep = window.__adobe_cep__;
   var KEY = "cmfCalloutSettings";
   var STYLE_FIELDS = ["fontSize", "textColor", "fontName", "badge", "badgeColor", "badgeTextColor", "badgePadding",
-    "badgeStrokeWidth", "badgeStrokeColor", "lineWidth", "lineColor", "endStyle", "endSize", "styleName", "styleScale", "gap"];
+    "badgeStrokeWidth", "badgeStrokeColor", "lineWidth", "lineColor", "endStyle", "noteEnd", "endSize", "styleName", "styleScale", "gap"];
   var FIELDS = ["sortMode", "autoSync"].concat(STYLE_FIELDS);
   var $ = function (id) { return document.getElementById(id); };
 
@@ -90,7 +90,9 @@
   // 圖照目前的樣式畫一個標註；點編號、圓圈、引線、端點「細節」就只列那個部位的設定，按住左右拖曳直接改大小：
   // 編號 = 字級、圓圈 = 內距、引線 = 線寬、端點 = 大小（繪圖樣式 = %）
   var PART_NAMES = { text: "編號", badge: "圓圈", line: "引線", end: "端點" };
+  function partName(p) { return p === "text" && kind !== "number" ? "文字" : PART_NAMES[p]; }
   App.segment($("endStyle"));
+  App.segment($("noteEnd"));
 
   function lum(hex) {
     var n = parseInt(String(hex).slice(1), 16) || 0;
@@ -126,7 +128,7 @@
 
   function num0(id) { return parseFloat($(id).value) || 0; }
   var box = App.styleBox({
-    svg: $("preview"), more: $("styleMore"), name: function (p) { return PART_NAMES[p]; },
+    svg: $("preview"), more: $("styleMore"), name: partName,
     size: { input: $("mainSize"), main: $("fontSize"), ratio: {
       badgePadding: 0.4, lineWidth: 0.075, endSize: 0.35, gap: 0.2, styleScale: null,
       badgeStrokeWidth: function () { return num0("badgeStrokeWidth") ? 0.075 : 0; }        // 沒有邊框的維持沒有
@@ -151,8 +153,12 @@
   function clamp(v, lo, hi) { return isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo; }
 
   function renderPreview() {
-    var o = readSettings();
-    $("badgeRows").classList.toggle("hidden", !o.badge);
+    var o = readSettings(), note = kind === "note";
+    if (note) o.endStyle = o.noteEnd;
+    $("badgeRows").classList.toggle("hidden", !o.badge || kind !== "number");
+    $("noteEndRow").classList.toggle("hidden", !note);
+    $("endRow").classList.toggle("hidden", note);
+    Array.prototype.forEach.call(document.querySelectorAll("#page-callout .for-number"), function (el) { el.classList.toggle("hidden", kind !== "number"); });
     $("styleRow").classList.toggle("hidden", o.endStyle !== "style");
     $("badgeStrokeColor").disabled = !(o.badgeStrokeWidth > 0);
     // 編號的顏色：有圓圈底時是圓圈裡的數字顏色
@@ -181,7 +187,7 @@
     };
     var group = function (name, body) {
       var z = size[name];
-      return '<g data-part="' + name + '" tabindex="0" role="button" aria-label="' + PART_NAMES[name] + '的設定"' +
+      return '<g data-part="' + name + '" tabindex="0" role="button" aria-label="' + partName(name) + '的設定"' +
         (z ? ' data-scrub-for="' + z[0] + '" data-scrub-label="' + z[1] + '" data-scrub-unit="' + z[2] + '"' : "") +
         ">" + body + "</g>";
     };
@@ -218,6 +224,20 @@
     out.push(group("end", '<circle class="hl" cx="' + E[0] + '" cy="' + E[1] + '" r="' + er + '"/>' + mark +
       '<circle class="hit" cx="' + E[0] + '" cy="' + E[1] + '" r="' + Math.max(er, 12) + '"/>'));
 
+    var pf = previewFont(o);
+    var font = pf.family + '" font-weight="' + pf.weight + '" font-style="' + (pf.italic ? "italic" : "normal");
+
+    // 色號、說明：色塊和文字（host.jsx 的 buildMark）
+    if (kind !== "number") {
+      var chip = kind === "swatch" ? fs : 0, x0 = S[0] + gap, words = chip ? "Black" : "說明", w = chip ? fs * 2.6 : fs * 2.1, tx = x0 + (chip ? chip * 1.4 : 0);
+      var area = 'x="' + (x0 - 3).toFixed(2) + '" y="' + (S[1] - fs * 0.65).toFixed(2) + '" width="' + (tx - x0 + w + 6).toFixed(2) + '" height="' + (fs * 1.3).toFixed(2) + '"';
+      out.push(group("text", '<rect class="hl" ' + area + ' rx="2"/>' +
+        (chip ? '<rect x="' + x0.toFixed(2) + '" y="' + (S[1] - chip / 2).toFixed(2) + '" width="' + chip + '" height="' + chip + '" fill="#080404"/>' : "") +
+        '<text x="' + tx.toFixed(2) + '" y="' + S[1] + '" fill="' + (o.badge ? o.lineColor : o.textColor) + '" font-size="' + fs +
+        '" font-family="' + font + '" dominant-baseline="central">' + words + '</text><rect class="hit" ' + area + "/>"));
+      return out.join("");
+    }
+
     // 編號：沿線的第一段往外推（跟 host.jsx 的 buildCallout 一樣）
     var dx = S[0] - S1[0], dy = S[1] - S1[1], dl = Math.sqrt(dx * dx + dy * dy) || 1;
     dx /= dl; dy /= dl;
@@ -237,8 +257,6 @@
         : '<circle class="ghost" cx="' + cx + '" cy="' + cy + '" r="' + rr + '"/>') +
       '<circle class="hit" cx="' + cx + '" cy="' + cy + '" r="' + (rr + 6) + '"/>'));
 
-    var pf = previewFont(o);
-    var font = pf.family + '" font-weight="' + pf.weight + '" font-style="' + (pf.italic ? "italic" : "normal");
     var box = 'x="' + (C[0] - tw - 2).toFixed(2) + '" y="' + (C[1] - th - 2).toFixed(2) + '" width="' + (tw * 2 + 4).toFixed(2) +
       '" height="' + (th * 2 + 4).toFixed(2) + '"';
     out.push(group("text", '<rect class="hl" ' + box + ' rx="2"/>' +
@@ -407,6 +425,7 @@
         input.value = r.hex;
         input.dispatchEvent(new Event("input"));
         input.dispatchEvent(new Event("change"));
+        if (id === "swColor") otherPicked(r);
         return;
       }
       stopPick(r.msg, !r.ok);
@@ -423,6 +442,109 @@
   function partAt(n) { return parts().rows.filter(function (r) { return r.n === n; })[0] || null; }
   function partLabel(r) { return r.n + (r.name ? " " + r.name : ""); }
 
+  // ---------- 要標哪一種：編號、色號、說明 ----------
+  var KIND_KEY = "cmftool:kind", kind = "number";
+  try { kind = localStorage.getItem(KIND_KEY) || kind; } catch (e) {}
+  if (!/^(number|swatch|note)$/.test(kind)) kind = "number";
+
+  function setKind(k) {
+    if (k === kind) return;
+    if (adding) stopAdd(false);
+    kind = k;
+    try { localStorage.setItem(KIND_KEY, k); } catch (e) {}
+    App.markSeg($("kindSeg"), kind);
+    renderPreview();
+    renderParts();
+  }
+  $("kindSeg").addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (b) setKind(b.getAttribute("data-v"));
+  });
+
+  // ---------- 色號 ----------
+  // 清單 = 表格裡用到的顏色（一樣的只列一次），加上圖上標了、表格沒有的。marks：圖上的 [{ text, hex, spot, count }]
+  // other：下面那一列填的其他顏色，標好就清掉。sw：正在標的顏色
+  var marks = [], other = null, sw = null;
+
+  function sameHex(a, b) {
+    if (a === b) return true;
+    if (a === "none" || b === "none") return false;
+    return [1, 3, 5].every(function (i) { return Math.abs(parseInt(a.substr(i, 2), 16) - parseInt(b.substr(i, 2), 16)) <= 3; });
+  }
+  function sameColor(a, b) { return a.text === b.text && sameHex(a.hex, b.hex); }
+  function findColor(list, c) { return list.filter(function (x) { return sameColor(x, c); })[0]; }
+  function trim(s) { return String(s || "").replace(/\s+/g, " ").replace(/^ | $/g, ""); }
+
+  function colors() {
+    var out = [];
+    parts().rows.forEach(function (r) {
+      var c = { text: trim(r.color) || String(r.hex || "").toUpperCase(), hex: r.hex || "none", spot: "", count: 0, used: [] };
+      if (!c.text) return;
+      var hit = findColor(out, c);
+      if (!hit) out.push(hit = c);
+      hit.used.push(partLabel(r));
+    });
+    marks.forEach(function (m) {
+      var hit = findColor(out, m);
+      if (hit) { hit.count += m.count; hit.spot = m.spot; } else out.push({ text: m.text, hex: m.hex, spot: m.spot, count: m.count, used: [] });
+    });
+    return out;
+  }
+  // 按「新增色號」標哪一個：下面填的 → 還沒標的 → 第一個
+  function nextColor() {
+    var list = colors();
+    return other || list.filter(function (c) { return !c.count; })[0] || list[0] || null;
+  }
+
+  function otherChanged(spot) {
+    var text = trim($("swText").value);
+    other = text ? { text: text, hex: $("swColor").value, spot: spot || "" } : null;
+    renderAddButton();
+  }
+  // 滴管取到顏色：帶入色票名稱，沒有就用色碼
+  function otherPicked(r) {
+    $("swText").value = r.spot || r.hex.toUpperCase();
+    otherChanged(r.spot);
+  }
+  $("swText").addEventListener("input", function () { otherChanged(other && other.spot); });
+  $("swText").addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && other) { $("swText").blur(); startAdd(); }
+  });
+  $("swColor").addEventListener("input", function () {
+    if (!trim($("swText").value) || /^#[0-9A-F]{6}$/.test($("swText").value)) $("swText").value = $("swColor").value.toUpperCase();
+    otherChanged();
+  });
+
+  function renderColors(box) {
+    var list = colors();
+    if (!list.length) box.innerHTML = '<div class="empty">表格還沒有顏色，用下面的滴管吸取</div>';
+    list.forEach(function (c) {
+      var row = document.createElement("div"), chip = span("tsw" + (c.hex === "none" ? " none" : ""));
+      row.className = "numrow color" + (adding && sw && sameColor(sw, c) ? " is-target" : "");
+      row.title = (adding ? "接下來標這個顏色" : c.count ? "點一下選取並移到這個色號" : "點一下，到圖上標這個顏色") + (c.used.length ? "\n" + c.used.join("、") : "");
+      if (c.hex !== "none") chip.style.background = c.hex;
+      row.appendChild(chip);
+      row.appendChild(span("part", c.text));
+      row.appendChild(span("count", c.count ? "已標 " + c.count : "未標"));
+      if (!adding && c.count) {
+        var acts = span("acts");
+        acts.appendChild(rowButton(PLUS, "再標一處：同一個顏色", function () { startAdd(0, true, c); }));
+        row.appendChild(acts);
+      }
+      row.addEventListener("click", function () {
+        if (adding) { sw = c; once = false; renderParts(); setStatus(addTip()); }
+        else if (c.count) callHost("selectSwatch", { text: c.text, hex: c.hex, page: App.table.page() });
+        else startAdd(0, false, c);
+      });
+      box.appendChild(row);
+    });
+  }
+
+  // 選了兩個以上的標註（js/cmftable.js 每秒看一次）
+  App.on("labels", function (n) { $("alignRow").hidden = !(n > 1) || adding; });
+  $("btnAlignRow").addEventListener("click", function () { callHost("alignLabels", { dir: "row" }); });
+  $("btnAlignCol").addEventListener("click", function () { callHost("alignLabels", { dir: "col" }); });
+
   // o.peek：使用者還在畫布上（見 js/cmftable.js 的 load）
   function refreshTable(o) {
     var peek = !!(o && o.peek);
@@ -434,6 +556,7 @@
       Promise.all([info, App.table.load(peek)]).then(function (res) {
         var keys = {};
         ((r && r.page) || []).forEach(function (it) { keys[it.num] = it.key; });
+        marks = (r && r.marks) || [];
         xl = res[0] && !parts().table ? { list: res[0], keys: keys } : null;
         renderParts();
         if (App.excel) App.excel.numbersChanged(r);
@@ -476,7 +599,7 @@
     $("tableInfo").textContent = xl && xl.list.error || "";
     $("btnLinkExcel").hidden = !!(xl || st.table);
     $("btnGaps").hidden = !st.gaps;
-    $("partsMore").hidden = !(st.gaps || !(xl || st.table) || (xl && xl.list.error));
+    $("partsMore").hidden = kind !== "number" || !(st.gaps || !(xl || st.table) || (xl && xl.list.error));
   }
 
   function renderParts() {
@@ -489,6 +612,12 @@
     renaming = 0;
     var top = box.scrollTop;
     box.innerHTML = "";
+    box.hidden = kind === "note";
+    $("noteText").hidden = kind !== "note";
+    $("otherRow").hidden = kind !== "swatch";
+    $("sortRow").hidden = kind !== "number";
+    if (kind === "swatch") renderColors(box);
+    if (kind !== "number") { box.scrollTop = top; return; }
     if (!st.rows.length) {
       box.innerHTML = '<div class="empty">還沒有標註</div>';
       return;
@@ -619,23 +748,55 @@
 
   function addTip() {
     var tip = "左鍵一直點下去，" + (keys ? "右鍵、Enter 或 Esc 完成" : "按「完成這條線」完成");
+    if (kind === "swatch") return sw.text + "：" + tip + "；只點一下 = 不要引線";
+    if (kind === "note") return tip + (noteText() ? "；只點一下 = 不要引線" : "");
     return target ? targetLabel(target) + "：" + tip : tip;
   }
 
   function addSettings() {
     var o = readSettings();
     if (target) o.target = target.n;
+    if (kind !== "number") o.kind = kind;
+    if (kind === "swatch" && sw) { o.swText = sw.text; o.swHex = sw.hex; o.swSpot = sw.spot || ""; }
+    if (kind === "note") o.noteText = noteText();
     return o;
   }
 
+  function noteText() { return $("noteText").value.trim(); }
+  $("noteText").addEventListener("input", renderAddButton);
+
+  function addLabel() {
+    if (kind === "note") return noteText() ? "新增說明" : "新增箭頭";
+    if (kind === "swatch") { var c = nextColor(); return "新增色號" + (c ? "：" + c.text : ""); }
+    var t = nextTarget();
+    return "新增標註" + (t ? "：" + targetLabel(t) : "");
+  }
   function renderAddButton() {
-    var t = adding ? null : nextTarget();
-    $("btnAdd").textContent = adding ? "結束新增" : "新增標註" + (t ? "：" + targetLabel(t) : "");
+    $("btnAdd").textContent = adding ? "結束新增" : addLabel();
     $("btnAdd").classList.toggle("active", adding);
+  }
+
+  // 色號、說明畫好一個：換下一個還沒標的顏色；有文字的說明標一個就結束，箭頭可以一直畫
+  function advanceMark(r) {
+    if (kind === "note") {
+      if (noteText()) { $("noteText").value = ""; return false; }
+      setStatus(r.msg + "，繼續畫下一個" + (keys ? "；再按一次 Esc 結束" : ""));
+      return true;
+    }
+    var hit = findColor(marks, sw);
+    if (hit) hit.count++; else marks.push({ text: sw.text, hex: sw.hex, spot: sw.spot || "", count: 1 });
+    if (other && sameColor(other, sw)) { other = null; $("swText").value = ""; return false; }
+    if (once || r.page !== App.table.page()) return false;
+    sw = colors().filter(function (c) { return !c.count; })[0];
+    if (!sw) return false;
+    renderParts();
+    setStatus(r.msg + "，接著標 " + sw.text + (keys ? "；再按一次 Esc 結束" : ""));
+    return true;
   }
 
   // 畫好一條：記下來，換下一個。回傳還要不要繼續
   function advance(r) {
+    if (kind !== "number") return advanceMark(r);
     var was = target, n = r.next - 1;
     if (r.elsewhere) was = null;
     else App.table.added(n);
@@ -662,7 +823,7 @@
     run("CMF.finishFree(" + q(addSettings()) + "," + App.table.page() + ")", function (r) {
       finishing = false;
       if (!adding) return;
-      if (!r.ok || !r.next) { stopAdd(false); return; }
+      if (!r.ok || r.state !== "done") { stopAdd(false); return; }
       idleSince = Date.now();
       afterLine(r);
     }, true);
@@ -670,7 +831,7 @@
 
   function afterLine(r) {
     // 畫到別的工作區去了：編號是那一頁的，清單換到那一頁再接著標
-    if (r.page !== undefined && r.page !== App.table.page() && !r.elsewhere) {
+    if (kind === "number" && r.page !== undefined && r.page !== App.table.page() && !r.elsewhere) {
       if (target && target.once) { setStatus(r.msg); stopAdd(false, true); return; }
       r.elsewhere = true;
       App.table.load().then(function () { if (adding) afterLine(r); });
@@ -684,20 +845,26 @@
   var adding = false, pollTimer = null, polling = false, idleSince = 0;
   var IDLE_LIMIT = 45000; // 閒置太久自動結束，避免誤轉換其他線段
 
-  // n：標哪個零件，沒寫 = 下一個還沒標的；once：只標一處
-  function startAdd(n, once) {
+  // n：標哪個零件，沒寫 = 下一個還沒標的；one：只標一處；color：標哪個顏色（色號），沒寫 = 下一個
+  var once = false;
+  function startAdd(n, one, color) {
     if (!cep) { setStatus("請在 Illustrator 中開啟此面板", true); return; }
     if (adding) return;
     if (picking) stopPick();
+    if (kind === "swatch" && !(color || nextColor())) { setStatus("先用滴管吸取顏色，或打上色號", true); $("swText").focus(); return; }
+    App.emit("pen");
     // 先寫完、重新讀一次：使用者可能剛在畫布上刪了標註
     App.table.flush().then(App.table.load).then(function () {
-      target = n ? { n: n, once: !!once } : nextTarget();
+      target = kind !== "number" ? null : n ? { n: n, once: !!one } : nextTarget();
+      once = !!one;
+      sw = kind === "swatch" ? color || nextColor() : null;
       callHost("beginAdd", null, function (r) {
         if (!r.ok) return;
         adding = App.adding = true;
         idleSince = Date.now();
         keys = true;                      // 開好之前先不顯示按鈕，免得閃一下
         updateFinishButton();
+        $("alignRow").hidden = true;
         renderParts();
         if (!r.msg) setStatus(addTip());
         App.endKeys.start(finishLine, function (ok) {
@@ -723,9 +890,10 @@
       if (!quiet) setStatus(r.msg, !r.ok);
       afterAdded();
     }, true);
-    target = null;
+    target = sw = null;
     renderParts();
   }
+  App.on("tab", function (name) { if (adding && name !== "callout") stopAdd(false); });
 
   function afterAdded() { App.table.settle().then(refreshTable); }
 
@@ -776,7 +944,7 @@
     syncFontSelects();
     renderPreview();
     saveSettings();
-    var msg = "已吸取標註 " + r.num + " 的樣式";
+    var msg = "已吸取「" + (r.label || "標註 " + r.num) + "」的樣式";
     if (r.callouts > 1) msg += "（選了 " + r.callouts + " 個標註，吸取的是這一個）";
     if (st.fontName && Object.keys(fontIndex).length && !fontIndex[st.fontName]) msg += "；字體清單裡沒有「" + st.fontName + "」";
     setStatus(msg);
@@ -868,6 +1036,7 @@
     setStatus("線寬、圓圈、端點、間距已照文字大小調好");
   });
 
+  App.markSeg($("kindSeg"), kind);
   loadSettings(function () {
     box.once();
     loadFonts(false);
